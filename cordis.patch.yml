@@ -45,3 +45,5 @@
         # Release artifacts for apple_dev_release (archive/export).
         archiveDirectory: .apple-dev/archives
         exportDirectory: .apple-dev/exports
+        # xctrace recordings for apple_dev_performance_profile.
+        traceDirectory: .apple-dev/traces

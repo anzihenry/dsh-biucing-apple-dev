@@ -141,6 +141,10 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
 - `lib/release.js` (owned by the Lead): `buildArchiveArgv`, `buildExportArgv`,
   `buildExportOptionsPlist`, `buildLaneArgv`, `parseReleaseOutput`,
   `parseLanes`, `findFastlaneRoot`, `latestArchive`, `findIpa`.
+- `lib/profile.js` (owned by the Lead): `buildTemplatesArgv`,
+  `buildInstrumentsArgv`, `buildRecordArgv`, `buildTocArgv`, `buildShowArgv`,
+  `parseTemplates`, `parseTocMarkdown`, `countInstruments`, `listTraces`,
+  `normalizeTimeLimit`.
 - `lib/env.js` (owned by the Lead): `readToolchain`, parsing helpers,
   `listXcodes`, `parseSimulatorList`.
 - `lib/simulator.js` (owned by the Lead): `listSimulators`, `boot`, `shutdown`,
@@ -159,6 +163,7 @@ One owner per file, so concurrent changes never collide:
 | Crash symbolication | `lib/crash.js`, `test/crash.test.mjs` |
 | Visual regression | `lib/visual.js`, `lib/tools-visual.js`, `test/visual.test.mjs` |
 | Release (archive/export/fastlane) | `lib/release.js`, `lib/tools-release.js`, `test/release.test.mjs` |
+| Performance profiling | `lib/profile.js`, `lib/tools-profile.js`, `test/profile.test.mjs` |
 | Project inspection, build and test | `lib/project.js`, `lib/build.js`, `lib/test.js`, `lib/tools-project.js` |
 | Diagnostics: signing and logs | `lib/signing.js`, `lib/logs.js`, `lib/tools-diag.js` |
 | Settings page (Client half) | `client.js` |

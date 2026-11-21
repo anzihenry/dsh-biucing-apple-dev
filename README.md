@@ -16,6 +16,7 @@
 | `apple_dev_device` | 真机（`devicectl`）：列出已配对设备、详情/已装应用/运行进程、安装/卸载、启动/终止、截屏。 |
 | `apple_dev_logs` | 模拟器日志（`simctl spawn … log show`，按 process/subsystem/category/消息过滤）、最近的 `.ips` 崩溃报告，以及用 dSYM + `atos` 的崩溃符号化（`symbolicate`）。 |
 | `apple_dev_signing` | 签名身份、Provisioning Profile（解码后的元数据）、`codesign -dv`、entitlements、`codesign --verify` / `spctl` 评估。 |
+| `apple_dev_performance_profile` | 性能剖析（`xctrace`）：`templates`、`record`（host/模拟器/真机，attach/launch/all，时长上限 600s）、`toc`、`show`（call tree/summary/list，markdown/text）、`traces`。SIP 保护的 Apple 二进制不可 attach；分析核心被文件沙箱阻止时会明确提示。 |
 | `apple_dev_release` | 发布链路：`archive`（`xcodebuild archive`，输出 `.xcarchive` 与 dSYMs）、`export`（`-exportArchive` + 生成/自带 ExportOptions.plist，输出 IPA）、`lanes`（查找 Fastfile 并列出 lane）、`lane`（运行 fastlane lane，上传交给项目自己的 `beta`/`deliver` lane）。 |
 | `apple_dev_visual` | 截图基线与像素回归：`capture`（模拟器截图 / 现有 PNG / Xcode MCP Preview）、`approve`、`compare`（带容差的像素 diff + 红色标注 diff 图）、`list`。 |
 | `apple_dev_xcode_status` | Xcode 内置 MCP server 的连接状态：bridge、server 版本、工具数、打开的 workspace、是否待审批。 |
@@ -92,6 +93,7 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
 | `visualMaxDiffRatio` | `0.002` | 仍判定为一致的差异像素占比上限（0.2%）。 |
 | `archiveDirectory` | `.apple-dev/archives` | `archive` 的输出目录（`.xcarchive`）。 |
 | `exportDirectory` | `.apple-dev/exports` | `export` 的输出目录（IPA 与生成的 plist）。 |
+| `traceDirectory` | `.apple-dev/traces` | `record` 的 `.trace` 输出目录，也是 `toc`/`show` 默认查找目录。 |
 
 工作区已把 `.apple-dev/` 加入 `.gitignore`。
 
@@ -140,6 +142,8 @@ node --test
 | `lib/tools-visual.js` | `apple_dev_visual` 工具 |
 | `lib/release.js` | 归档/导出 argv、ExportOptions.plist、fastlane lane 解析 |
 | `lib/tools-release.js` | `apple_dev_release` 工具 |
+| `lib/profile.js` | xctrace argv、模板/TOC 解析与 trace 列表 |
+| `lib/tools-profile.js` | `apple_dev_performance_profile` 工具 |
 | `lib/tools-*.js` | 各工具的 schema / execute / render |
 | `lib/mcp.js` | Xcode MCP stdio 客户端（JSON-RPC、懒连接、超时与重连） |
 | `lib/tools-mcp.js` | 三个 MCP 网关工具与产物落盘 |
@@ -154,6 +158,8 @@ node --test
 - 真机通过 `apple_dev_device`（`devicectl`）支持列表、详情、应用、进程、安装/卸载、启动/终止与截屏；安装/启动仍需要可用签名，插件不代签名，`apple_dev_signing` 只做只读诊断。
 - 真机 `terminate` 需要 PID（先用 action=processes 或 launch 返回的 pid 获取）。
 - 崩溃符号化只处理 `.ips`（JSON）；旧式 `.crash` 文本报告只做内容读取，不走 `atos`。
+- 性能剖析依赖 Instruments 分析核心：通过插件工具（Host subprocess）在 workspace-write 下可用；若在 bash/terminal 里直接跑 `xctrace`，文件沙箱会阻止其临时目录，需要切到 Auto / Full access。
+- `xctrace` 不能 attach SIP 保护的 Apple 二进制；`show --summary` 只支持 text，call tree/list 支持 markdown。
 - Xcode MCP 的首次审批必须在 Xcode 界面点一次；无头模式需要 `sudo xcrun mcp-server enable`（插件不做提权）。
 - MCP 工具依赖 Xcode 当前打开的 workspace/scheme/run destination，多工程并行时以 Xcode 的当前状态为准。
 - `apple_dev_logs` 的崩溃报告按“最新一份 + 路径”返回，符号化需配合 `atos` 与 dSYM 手动完成。

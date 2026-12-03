@@ -124,6 +124,10 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `saveLog`, `assertSucceeded`, `summarizeResult`, `platformProblem`, `nowIso`.
 - `lib/format.js`: `clip`, `tailLines`, `indent`, `plural`, `formatDuration`,
   `formatBytes`, `renderText`, `bulletList`, `sections`, `errorMessage`.
+- `resolveConfig()` also owns `.xcresult` paths: `testResultsDirectory` (where
+  `apple_dev_test` writes bundles) and `xcresultHome` (the `CFFIXED_USER_HOME`
+  used for `xcresulttool`'s `TestReport` cache, so a workspace-write sandbox
+  does not need write access to `~/Library/Caches`).
 - `lib/mcp.js` (owned by the Lead): `createXcodeMcp`, `XcodeMcpClient`,
   `McpLineDecoder`, `McpError`, `isApprovalRequired`, `approvalHint`,
   `normalizeCallResult`, `summarizeTool`, `requiredParameters`.
@@ -150,6 +154,19 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
 - `lib/simulator.js` (owned by the Lead): `listSimulators`, `boot`, `shutdown`,
   `erase`, `openSimulator`, `installApp`, `launchApp`, `terminateApp`,
   `screenshot`, `appContainer`, `resolveDevice`.
+- `lib/run.js` (owned by the Lead): `buildSimulatorLaunchArgv`,
+  `simulatorChildEnvironment`, `buildSwiftRunArgv`, `productDirectoryMatches`,
+  `findBuiltApp`, `readBundleInfo`, `resolvePhysicalDevice`, `installOnDevice`,
+  `launchOnDevice`, `readBoundedFile`, `waitFor`.
+- `lib/xcresult.js` (owned by the Lead): `buildXcresultSummaryArgv`,
+  `buildXcresultTestsArgv`, `buildXcresultMetricsArgv`,
+  `buildXcresultAttachmentsArgv`, `buildCoverageArgv`, `parseXcresultSummary`,
+  `parseXcresultTests`, `parseCoverageReport`, `parseAttachmentManifest`,
+  `readXcresult`, `listAttachmentFiles`, `normalizeMetrics`.
+- `lib/tools-project.js` also exports `executeBuild` so `apple_dev_run` composes
+  the same build implementation instead of forking it. `apple_dev_test` writes
+  an auto-named `.xcresult` under `config.testResultsDirectory` and reads it
+  through `lib/xcresult.js`.
 
 ## Module ownership
 
@@ -166,6 +183,8 @@ One owner per file, so concurrent changes never collide:
 | Performance profiling | `lib/profile.js`, `lib/tools-profile.js`, `test/profile.test.mjs` |
 | Project inspection, build and test | `lib/project.js`, `lib/build.js`, `lib/test.js`, `lib/tools-project.js` |
 | Diagnostics: signing and logs | `lib/signing.js`, `lib/logs.js`, `lib/tools-diag.js` |
+| Run orchestration | `lib/run.js`, `lib/tools-run.js`, `test/run.test.mjs` |
+| Result bundles | `lib/xcresult.js`, `lib/tools-xcresult.js`, `test/xcresult.test.mjs` |
 | Settings page (Client half) | `client.js` |
 
 Installation and verification are Lead steps: contributors validate with

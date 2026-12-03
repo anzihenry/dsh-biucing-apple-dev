@@ -1,8 +1,9 @@
 # dsh-biucing-apple-dev: Apple platform development, debugging and testing.
 #
-# The Host row carries the whole feature: eleven agent tools — environment,
-# project, build, test, simulator, device, logs and signing, plus the three
-# Xcode MCP gateway tools (status, tools, call) — one read-only status route and one
+# The Host row carries the whole feature: sixteen agent tools — environment,
+# project, build, test, run, simulator, device, logs, signing, xcresult reading and
+# visual/release/profile, plus the three Xcode MCP gateway tools (status, tools,
+# call) — one read-only status route and one
 # action route that the "Apple Dev" settings page calls. The Client half
 # (client.js) renders that page, including the Xcode MCP status card; the Host
 # half works without it.
@@ -18,6 +19,12 @@
         derivedDataPath: .apple-dev/DerivedData
         # Logs kept under <derivedDataPath>/../logs by the build/test tools.
         logDirectory: .apple-dev/logs
+        # .xcresult bundles written by apple_dev_test and read by
+        # apple_dev_test_results (relative to the session directory).
+        testResultsDirectory: .apple-dev/test-results
+        # xcresulttool writes a TestReport cache below the user home; keep it in
+        # the workspace so a workspace-write sandbox can still read bundles.
+        xcresultHome: .apple-dev/cache/xcresult-home
         # Per-command wall clock limit in milliseconds.
         timeoutMs: 900000
         # Bytes retained per output stream; the full stream is spilled to disk.

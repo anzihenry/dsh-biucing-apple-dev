@@ -16,7 +16,10 @@ import { parseSimulatorList } from '../lib/env.js'
 import {
   buildLogPredicate,
   buildLogShowArgv,
+  buildLogStreamArgv,
+  combineLogPredicates,
   crashReportDirectories,
+  formatStreamOutput,
   isCrashReportName,
   listCrashReports,
   parseCrashReportMetadata,
@@ -25,6 +28,7 @@ import {
   readCrashReport,
   showLogs,
   sortCrashReports,
+  streamLogs,
 } from '../lib/logs.js'
 import {
   decodeXmlEntities,
@@ -247,9 +251,12 @@ test('createDiagTools returns exactly the two valid plain tool definitions', () 
   assert.equal(signing.parameters.properties.limit.type, 'integer')
 
   const logs = tools.find((tool) => tool.name === 'apple_dev_logs')
-  assert.deepEqual(logs.parameters.properties.action.enum, ['show', 'crashes', 'symbolicate'])
+  assert.deepEqual(logs.parameters.properties.action.enum, ['show', 'stream', 'crashes', 'symbolicate'])
   assert.equal(logs.parameters.properties.device.type, 'string')
   assert.equal(logs.parameters.properties.message_contains.type, 'string')
+  assert.equal(logs.parameters.properties.duration_ms.type, 'integer')
+  assert.deepEqual(logs.parameters.properties.level.enum, ['default', 'info', 'debug'])
+  assert.equal(logs.parameters.properties.predicate.type, 'string')
 })
 
 test('both tool renderers render every action without throwing', () => {
@@ -340,7 +347,7 @@ test('both tools reject unknown actions with a readable error', async () => {
   const signing = tools.find((tool) => tool.name === 'apple_dev_signing')
   const logs = tools.find((tool) => tool.name === 'apple_dev_logs')
   await assert.rejects(() => signing.execute({ action: 'sign' }, {}), /action.*identities/)
-  await assert.rejects(() => logs.execute({ action: 'stream' }, {}), /action.*show/)
+  await assert.rejects(() => logs.execute({ action: 'tail' }, {}), /action.*show/)
 })
 
 /* ------------------------------------------------------------------------- *
@@ -747,6 +754,77 @@ test('buildLogShowArgv keeps every value in its own argv slot', () => {
   assert.throws(() => buildLogShowArgv({ udid: '  ' }), /UDID/)
 })
 
+test('log levels add --info/--debug and stream uses --level', () => {
+  assert.deepEqual(buildLogShowArgv({ udid: 'UDID-1', window: '5m', level: 'debug' }), [
+    'xcrun', 'simctl', 'spawn', 'UDID-1', 'log', 'show', '--style', 'compact', '--last', '5m', '--info', '--debug',
+  ])
+  assert.deepEqual(buildLogShowArgv({ udid: 'UDID-1', window: '5m', level: 'info' }).slice(-1), ['--info'])
+  assert.deepEqual(buildLogStreamArgv({ udid: 'UDID-1' }), [
+    'xcrun', 'simctl', 'spawn', 'UDID-1', 'log', 'stream', '--style', 'ndjson', '--level', 'debug',
+  ])
+  assert.deepEqual(buildLogStreamArgv({ udid: 'UDID-1', level: 'info', predicate: 'process == "Demo"' }), [
+    'xcrun', 'simctl', 'spawn', 'UDID-1', 'log', 'stream', '--style', 'ndjson', '--level', 'info', '--predicate', 'process == "Demo"',
+  ])
+  assert.throws(() => buildLogStreamArgv({ udid: '' }), /UDID/)
+})
+
+test('formatStreamOutput renders ndjson events and passes plain text through', () => {
+  const ndjson = [
+    'Filtering the log data using "subsystem == \\"com.demo\\""',
+    JSON.stringify({ timestamp: '2026-12-03 21:35:05.361920+0800', processImagePath: '/tmp/RunDemo.app/RunDemo', subsystem: 'com.demo', category: 'lifecycle', eventMessage: 'RUN_DEMO_TICK' }),
+  ].join('\n')
+  const rendered = formatStreamOutput(ndjson)
+  assert.match(rendered, /RUN_DEMO_TICK/)
+  assert.match(rendered, /RunDemo/)
+  assert.match(rendered, /com\.demo:lifecycle/)
+  assert.equal(formatStreamOutput('plain failure'), 'plain failure')
+  assert.equal(formatStreamOutput(''), '')
+})
+
+test('combineLogPredicates keeps raw and structured filters as one expression', () => {
+  assert.equal(combineLogPredicates(undefined, undefined), undefined)
+  assert.equal(combineLogPredicates('process == "Demo"', undefined), 'process == "Demo"')
+  assert.equal(combineLogPredicates('', 'process == "Demo"'), 'process == "Demo"')
+  assert.equal(combineLogPredicates('messageType == error', 'process == "Demo"'), '(messageType == error) AND (process == "Demo")')
+  assert.throws(() => combineLogPredicates('x'.repeat(2001), undefined), /longer than/)
+  assert.throws(() => combineLogPredicates('a\nb', undefined), /control characters/)
+})
+
+test('streamLogs treats the deadline as the stop condition and keeps output', async () => {
+  const calls = []
+  const runner = async (argv, options = {}) => {
+    calls.push({ argv, options })
+    return {
+      ok: false,
+      command: argv.join(' '),
+      argv,
+      cwd: options.cwd,
+      exitCode: null,
+      signal: 'SIGTERM',
+      timedOut: true,
+      cancelled: false,
+      stdout: 'line one\nline two\n',
+      stderr: '',
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      durationMs: 5000,
+    }
+  }
+  const result = await streamLogs(runner, { udid: 'UDID-1', name: 'iPhone 17' }, {
+    durationMs: 5000,
+    level: 'info',
+    predicate: 'process == "Demo"',
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.stoppedByDuration, true)
+  assert.equal(result.durationMs, 5000)
+  assert.equal(result.level, 'info')
+  assert.match(result.output, /line one/)
+  assert.equal(calls[0].options.timeoutMs, 10000)
+  assert.ok(calls[0].argv.includes('--level'))
+  assert.ok(calls[0].argv.includes('--predicate'))
+})
+
 test('crashReportDirectories builds the simulator and host report paths', () => {
   const directories = crashReportDirectories('UDID-1', { home: '/Users/example' })
   assert.deepEqual(directories, [
@@ -899,6 +977,35 @@ test('apple_dev_logs show resolves a booted device, applies the predicate and ta
 
   const spawnCall = runner.calls.find((call) => call.argv[0] === 'xcrun' && call.argv[2] === 'spawn')
   assert.deepEqual(spawnCall.argv.slice(-2), ['--predicate', 'process == "Demo"'])
+})
+
+test('apple_dev_logs stream captures a bounded window and saves the full log', async (t) => {
+  const directory = await makeTempDirectory(t)
+  const lines = Array.from({ length: 8 }, (_, index) => `stream-${index + 1}`)
+  const runner = fakeRunner((argv) => {
+    if (argv.join(' ') === 'xcrun simctl list devices --json') return { ok: true, stdout: DEVICES_JSON }
+    if (argv[0] === 'xcrun' && argv[2] === 'spawn') {
+      return { ok: false, timedOut: true, exitCode: null, signal: 'SIGTERM', stdout: lines.join('\n'), durationMs: 5000 }
+    }
+    return undefined
+  })
+  const tools = createDiagTools(fakeContext(directory), {}, runner)
+  const logs = tools.find((tool) => tool.name === 'apple_dev_logs')
+  const result = await logs.execute({ action: 'stream', duration_ms: 5000, process: 'Demo', limit: 3, predicate: 'messageType == error' }, {})
+
+  assert.equal(result.ok, true)
+  assert.equal(result.action, 'stream')
+  assert.equal(result.level, 'debug')
+  assert.equal(result.streamedMs, 5000)
+  assert.equal(result.stoppedByDuration, true)
+  assert.equal(result.totalLines, 8)
+  assert.match(result.output, /stream-8/)
+  assert.doesNotMatch(result.output, /stream-5/)
+  assert.ok(result.logPath)
+  const spawnCall = runner.calls.find((call) => call.argv[0] === 'xcrun' && call.argv[2] === 'spawn')
+  assert.ok(spawnCall.argv.includes('--level'))
+  assert.ok(spawnCall.argv.includes('debug'))
+  assert.deepEqual(spawnCall.argv.slice(-2), ['--predicate', '(messageType == error) AND (process == "Demo")'])
 })
 
 test('apple_dev_logs show validates last and keeps filter escaping in argv', async () => {

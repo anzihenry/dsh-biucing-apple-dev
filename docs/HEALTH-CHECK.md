@@ -1,6 +1,23 @@
 # 插件全量体检（2026-11-21）
 
-> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树），见 README 工具表。
+> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具。见 README 工具表。
+
+## 0.8.0 增量验证（2026-12-03）
+
+用 `xcodegen` 生成 `RunDemo`（SwiftUI App + XCTest，含一个故意失败并带 `XCTAttachment` 的用例），在 iPhone 17 / iOS 27.2 模拟器上验证新增链路：
+
+| 链路 | 真实验证 | 结果 |
+| --- | --- | --- |
+| `apple_dev_run`（新模块 + 本地 runner） | build → install → launch → stdout/stderr | ✅ 构建 41.7s；启动返回 PID；捕获 `RUN_DEMO_STDOUT` / `RUN_DEMO_STDERR` |
+| `apple_dev_logs action=stream` | 3s、level=debug、subsystem 过滤 | ✅ 11 行 `RUN_DEMO_TICK`；完整日志落盘 |
+| `apple_dev_test`（Host 工具） | `coverage: true`、`.xcresult` | ✅ 2 tests / 1 failure；`.xcresult` 正常写出 |
+| `readXcresult`（`apple_dev_test_results` 核心） | 读同一真实 bundle | ✅ summary failed=1/passed=1/total=2；用例树 2；行覆盖率 93.9%；失败附件 1 个（`--only-failures` 为空时自动回退导出全部附件） |
+| `xcresulttool` 沙箱 | workspace-write 下读 bundle | ✅ 通过 `xcresultHome` + `CFFIXED_USER_HOME` 把 `TestReport` 缓存重定向进工作区后成功 |
+
+已知边界：
+- 直接在 workspace-write 的 bash/终端里跑 `xcodebuild test` 会因 Xcode 测试运行器需要 pseudo-terminal 报 `Pseudo Terminal Setup Error`；Host 的 `subprocess` 路径可正常执行。
+- `xcresulttool get test-results` 会写 `~/Library/Caches/com.apple.dt.Xcode/TestReport`，插件已用 `xcresultHome` 重定向；若 Host 仍有更严格的 home 限制，会在结果的 `warnings` 里明确报错。
+- App 的 stdout 可能被 libc 缓冲；0.8 体检用 `FileHandle.standardOutput` 验证，普通 `print` 在长驻 App 中可能晚于采集窗口。
 
 一次覆盖全部 13 个 Agent 工具的真实执行记录：在本机 Xcode 27.2 上用 `xcodegen` 生成带单元测试与 `#Preview` 的示例应用，跑通「环境 → 工程 → 构建 → 测试 → 模拟器 → 日志/崩溃 → 签名 → MCP → 视觉回归 → 归档/导出」全链路，并记录受签名限制的部分。
 

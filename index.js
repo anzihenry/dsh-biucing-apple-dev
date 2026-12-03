@@ -21,6 +21,8 @@ import { createVisualTools } from './lib/tools-visual.js'
 import { createReleaseTools } from './lib/tools-release.js'
 import { createProfileTools } from './lib/tools-profile.js'
 import { createMcpTools } from './lib/tools-mcp.js'
+import { createRunTools } from './lib/tools-run.js'
+import { createXcresultTools } from './lib/tools-xcresult.js'
 import { createXcodeMcp } from './lib/mcp.js'
 import { registerAppleDevRoutes } from './lib/ui.js'
 
@@ -70,6 +72,8 @@ export function apply(ctx, config) {
     createProjectTools,
     createDiagTools,
     createDeviceTools,
+    createRunTools,
+    createXcresultTools,
     (scope, cfg, run) => createVisualTools(scope, cfg, run, mcp),
     createReleaseTools,
     createProfileTools,

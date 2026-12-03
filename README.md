@@ -11,10 +11,12 @@
 | `apple_dev_env` | Xcode 版本与活动 Developer 目录、已安装 Xcode、SDK、Swift 版本、模拟器运行时/设备、签名身份。Apple 项目第一步先调它。 |
 | `apple_dev_project` | 发现 `.xcodeproj` / `.xcworkspace` / `Package.swift`；`xcodebuild -list -json` 的 schemes/targets/configurations；`swift package describe`；关键 build settings。 |
 | `apple_dev_build` | `xcodebuild build`（或 `swift build`）：scheme、configuration、destination、DerivedData、额外参数；解析 `BUILD SUCCEEDED/FAILED`、错误行与警告数，完整日志落盘。 |
-| `apple_dev_test` | `xcodebuild test`（或 `swift test`）：`only_testing`、result bundle；解析执行数/失败数与失败用例。 |
+| `apple_dev_test` | `xcodebuild test`（或 `swift test`）：`only_testing`/`skip_testing`、test plan、重试、并行、覆盖率；自动写 `.xcresult` 并从结果包读取权威计数、失败、附件与覆盖率。 |
+| `apple_dev_test_results` | 读取已有 `.xcresult`：测试摘要、失败信息、逐用例结果、XCTMetric、xccov 覆盖率与失败附件导出。 |
+| `apple_dev_run` | 一次完成 build → 定位产物 → 安装 → 启动 → 限时控制台：模拟器（stdout/stderr 或 oslog）、真机（devicectl）、macOS（open）、Swift package（swift run）。 |
 | `apple_dev_simulator` | 模拟器生命周期：list / boot / shutdown / erase / open，安装 `.app`、按 bundle id 启动/终止、截图、打印 app 容器路径。`boot` 不传 `device` 时自动选最新的可用 iPhone。 |
 | `apple_dev_device` | 真机（`devicectl`）：列出已配对设备、详情/已装应用/运行进程、安装/卸载、启动/终止、截屏。 |
-| `apple_dev_logs` | 模拟器日志（`simctl spawn … log show`，按 process/subsystem/category/消息过滤）、最近的 `.ips` 崩溃报告，以及用 dSYM + `atos` 的崩溃符号化（`symbolicate`）。 |
+| `apple_dev_logs` | 模拟器日志：`show`（历史，按 process/subsystem/category/消息过滤，支持 info/debug 级别与原始 predicate）、`stream`（限时实时捕获并落盘）、最近的 `.ips` 崩溃报告，以及用 dSYM + `atos` 的崩溃符号化（`symbolicate`）。 |
 | `apple_dev_signing` | 签名身份、Provisioning Profile（解码后的元数据）、`codesign -dv`、entitlements、`codesign --verify` / `spctl` 评估。 |
 | `apple_dev_performance_profile` | 性能剖析（`xctrace`）：`templates`、`record`（host/模拟器/真机，attach/launch/all，时长上限 600s）、`toc`、`show`（call tree/summary/list，markdown/text）、`traces`。SIP 保护的 Apple 二进制不可 attach；分析核心被文件沙箱阻止时会明确提示。 |
 | `apple_dev_release` | 发布链路：`archive`（`xcodebuild archive`，输出 `.xcarchive` 与 dSYMs）、`export`（`-exportArchive` + 生成/自带 ExportOptions.plist，输出 IPA）、`lanes`（查找 Fastfile 并列出 lane）、`lane`（运行 fastlane lane，上传交给项目自己的 `beta`/`deliver` lane）。 |
@@ -71,6 +73,8 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
     developerDir: /Applications/Xcode-27.2.0.app/Contents/Developer
     derivedDataPath: .apple-dev/DerivedData
     logDirectory: .apple-dev/logs
+    testResultsDirectory: .apple-dev/test-results
+    xcresultHome: .apple-dev/cache/xcresult-home
     timeoutMs: 1200000
     maxOutputBytes: 8000000
 ```
@@ -80,7 +84,9 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
 | `xcodebuild` | `xcodebuild` | 可执行名或绝对路径。 |
 | `developerDir` | 空 | 设置后作为 `DEVELOPER_DIR`，用于固定某个 Xcode。 |
 | `derivedDataPath` | `.apple-dev/DerivedData` | 相对会话工作目录；留空用 Xcode 默认。 |
-| `logDirectory` | `.apple-dev/logs` | 构建/测试完整日志与截图目录。 |
+| `logDirectory` | `.apple-dev/logs` | 构建/测试/运行完整日志与运行控制台目录。 |
+| `testResultsDirectory` | `.apple-dev/test-results` | `apple_dev_test` 自动写 `.xcresult` 的目录，也是 `apple_dev_test_results` 的默认查找位置。 |
+| `xcresultHome` | `.apple-dev/cache/xcresult-home` | `xcresulttool` 的 `TestReport` 缓存目录；通过 `CFFIXED_USER_HOME` 重定向到这里，避免 workspace-write 沙箱拒绝写 `~/Library/Caches`。 |
 | `timeoutMs` | `900000` | 单条命令墙钟上限。 |
 | `maxOutputBytes` | `4000000` | 每个输出流保留字节；完整流另存 spill 文件。 |
 | `mcpEnabled` | `true` | 是否注册三个 Xcode MCP 网关工具。 |
@@ -101,7 +107,10 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
 
 - “看下这台机器能构建哪些目标” → `apple_dev_env`
 - “检查 Runner.xcworkspace 有哪些 scheme，然后构建 Debug 到 iPhone 17 模拟器” → `apple_dev_project` → `apple_dev_build`
+- “构建并直接跑起来，把应用 stdout 给我” → `apple_dev_run`（`console: "stdout"`）
+- “复现这个问题时抓 5 秒 App 日志” → `apple_dev_logs`（`action: "stream"`, `duration_ms: 5000`）
 - “在 iPhone 17 上跑单元测试，只跑 LoginTests” → `apple_dev_test`（`only_testing`）
+- “看下 CI 产出的那个 .xcresult 为什么失败” → `apple_dev_test_results`（`path`）
 - “把构建出来的 App 装到模拟器并启动，给我最近 5 分钟 App 的日志” → `apple_dev_simulator`（install/launch）→ `apple_dev_logs`
 - “这个 App 为什么装不上？看下签名与 entitlements” → `apple_dev_signing`
 
@@ -144,7 +153,11 @@ node --test
 | `lib/tools-release.js` | `apple_dev_release` 工具 |
 | `lib/profile.js` | xctrace argv、模板/TOC 解析与 trace 列表 |
 | `lib/tools-profile.js` | `apple_dev_performance_profile` 工具 |
-| `lib/tools-*.js` | 各工具的 schema / execute / render |
+| `lib/run.js` | run 的产物发现、bundle 元数据、simctl/devicectl/swift run argv |
+| `lib/tools-run.js` | `apple_dev_run` 编排（build → install → launch → console） |
+| `lib/xcresult.js` | `.xcresult` 摘要/用例/指标/覆盖率/附件读取 |
+| `lib/tools-xcresult.js` | `apple_dev_test_results` 工具 |
+| `lib/tools-*.js` | 其余工具的 schema / execute / render |
 | `lib/mcp.js` | Xcode MCP stdio 客户端（JSON-RPC、懒连接、超时与重连） |
 | `lib/tools-mcp.js` | 三个 MCP 网关工具与产物落盘 |
 | `lib/ui.js` | `/dsh-biucing-apple-dev/status` 与 `/action` 路由 |
@@ -162,7 +175,10 @@ node --test
 - `xctrace` 不能 attach SIP 保护的 Apple 二进制；`show --summary` 只支持 text，call tree/list 支持 markdown。
 - Xcode MCP 的首次审批必须在 Xcode 界面点一次；无头模式需要 `sudo xcrun mcp-server enable`（插件不做提权）。
 - MCP 工具依赖 Xcode 当前打开的 workspace/scheme/run destination，多工程并行时以 Xcode 的当前状态为准。
-- `apple_dev_logs` 的崩溃报告按“最新一份 + 路径”返回，符号化需配合 `atos` 与 dSYM 手动完成。
+- `apple_dev_logs` 的崩溃报告按“最新一份 + 路径”返回；需要逐帧符号化时用 `symbolicate`（或把报告和 dSYM 交给它）。
+- `apple_dev_run` 的控制台是**限时窗口**：`console=stdout` 读应用 stdout/stderr，`console=oslog` 流式读 Logger/os_log；窗口结束后应用继续运行。真机 `devicectl` 当前不附加 stdout，只返回 PID/启动结果。
+- `apple_dev_test` 默认写 `.xcresult` 并用 Xcode 16+ 的 `xcresulttool get test-results` 读取；更老的 Xcode 会退化为 stdout 解析并在 `notes` 里说明。覆盖率需要在测试时打开 `coverage: true`（`-enableCodeCoverage YES`）。`xcresulttool` 会往 `~/Library/Caches` 写 `TestReport`，插件通过 `xcresultHome`（`CFFIXED_USER_HOME`）把它重定向到工作区；如果 Host 仍是更严格的沙箱，工具会在 `notes`/`warnings` 里给出可读错误。
+- 在 workspace-write 沙箱里直接跑 `xcodebuild test` 可能因 Xcode 测试运行器需要 pseudo-terminal 而报 `Pseudo Terminal Setup Error`；插件的 Host `subprocess` 路径可正常执行（0.8 体检已验证），若用终端/脚本直接跑请切到 Auto/Full access。
 - 构建/测试日志解析覆盖常见 `xcodebuild` 与 `swift test` 输出（XCTest 与 Swift Testing 两种计数）；极端自定义 formatter 可能让部分错误行只出现在 `logPath` 中。
 - 设置页的视觉呈现（明暗主题、导航项排布）需在运行中的 GUI 里人工确认；本仓库的自动验证覆盖注册、路由契约与页面状态机。
 - Xcode 工程路径经过真实 `xcodebuild` 构建验证；具体工程的签名/部署目标问题由工具如实报告，不做自动修复。

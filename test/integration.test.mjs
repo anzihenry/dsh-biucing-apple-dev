@@ -18,9 +18,11 @@ const EXPECTED = [
   'apple_dev_performance_profile',
   'apple_dev_project',
   'apple_dev_release',
+  'apple_dev_run',
   'apple_dev_signing',
   'apple_dev_simulator',
   'apple_dev_test',
+  'apple_dev_test_results',
   'apple_dev_visual',
   'apple_dev_xcode_call',
   'apple_dev_xcode_status',
@@ -67,7 +69,7 @@ test('index exports the Host plugin contract', () => {
   assert.deepEqual(inject, ['tools', 'subprocess'])
 })
 
-test('apply registers all fourteen Apple Dev tools exactly once', () => {
+test('apply registers all sixteen Apple Dev tools exactly once', () => {
   const ctx = fakeContext()
   apply(ctx, config)
   const names = ctx.toolsRegistered.map((tool) => tool.name).sort()

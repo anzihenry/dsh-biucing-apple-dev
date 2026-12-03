@@ -1,8 +1,8 @@
 # 插件全量体检（2026-11-21）
 
-> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装，共 17 个工具。
+> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`，共 17 个工具。
 
-## 0.9.0 增量验证（2026-12-03）
+## 0.9.0 / 0.9.1 增量验证（2026-12-03）
 
 在 iPhone 17 / iOS 27.2 模拟器上验证新增的模拟器链路（通过 Host 契约的本地 runner；插件 reload 后可在 Agent 里直接调用）：
 
@@ -12,6 +12,7 @@
 | `listapps` | 读取真实模拟器并解析 OpenStep plist | ✅ 找到已安装的 `com.demo.rundemo` |
 | `apple_dev_simulator_scenario` | status_bar override、ui appearance dark、openurl、privacy reset all、location set | ✅ 全部成功 |
 | `apple_dev_visual` matrix | 同一设备 dark 外观 capture → approve → compare | ✅ key `home@Biucing-0.8-Smoke-iOS-27.2-dark`，compare MATCH |
+| `record_video`（0.9.1） | 3 秒 iOS 模拟器录屏 | ✅ 生成 14 KB `ISO Media, Apple QuickTime movie`，由固定 shell 包装器发 SIGINT finalize |
 | 真机 console/sysdiagnose/.ipa | 无已签名真机 App，使用 fake runner 契约测试 | ⚠️ 代码路径已测，真实设备待有签名 App 后补 smoke |
 
 视觉矩阵 capture 会自动设置并清理状态栏、设置并恢复 appearance；矩阵 key 含设备名/平台/OS/外观，不同设备不会互相覆盖。

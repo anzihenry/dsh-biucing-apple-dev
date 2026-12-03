@@ -15,7 +15,7 @@
 | `apple_dev_test_results` | 读取已有 `.xcresult`：测试摘要、失败信息、逐用例结果、XCTMetric、xccov 覆盖率与失败附件导出。 |
 | `apple_dev_run` | 一次完成 build → 定位产物 → 安装 → 启动 → 限时控制台：模拟器（stdout/stderr 或 oslog）、真机（devicectl）、macOS（open）、Swift package（swift run）。 |
 | `apple_dev_simulator` | 模拟器生命周期：list / create / delete / clone / rename / boot / shutdown / erase / open，安装/卸载 `.app`、`listapps`、按 bundle id 启动/终止、截图、打印 app 容器路径。`boot` 不传 `device` 时自动选最新的可用 iPhone。 |
-| `apple_dev_simulator_scenario` | 模拟器场景注入：openurl、push、privacy、status_bar、ui（外观/动态字体/对比度）、location、addmedia、diagnose、keychain reset。 |
+| `apple_dev_simulator_scenario` | 模拟器场景注入：openurl、push、privacy、status_bar、ui（外观/动态字体/对比度）、location、addmedia、record_video（限时 .mov，SIGINT finalize）、diagnose、keychain reset。 |
 | `apple_dev_device` | 真机（`devicectl`）：列出已配对设备、详情/已装应用/运行进程、安装 `.app`/`.ipa`、卸载、启动/终止、截屏、限时 console、sysdiagnose。 |
 | `apple_dev_logs` | 模拟器日志：`show`（历史，按 process/subsystem/category/消息过滤，支持 info/debug 级别与原始 predicate）、`stream`（限时实时捕获并落盘）、最近的 `.ips` 崩溃报告，以及用 dSYM + `atos` 的崩溃符号化（`symbolicate`）。 |
 | `apple_dev_signing` | 签名身份、Provisioning Profile（解码后的元数据）、`codesign -dv`、entitlements、`codesign --verify` / `spctl` 评估。 |
@@ -180,7 +180,7 @@ node --test
 - MCP 工具依赖 Xcode 当前打开的 workspace/scheme/run destination，多工程并行时以 Xcode 的当前状态为准。
 - `apple_dev_logs` 的崩溃报告按“最新一份 + 路径”返回；需要逐帧符号化时用 `symbolicate`（或把报告和 dSYM 交给它）。
 - `apple_dev_run` 的控制台是**限时窗口**：`console=stdout` 读应用 stdout/stderr，`console=oslog` 流式读 Logger/os_log；窗口结束后应用继续运行。真机可用 `apple_dev_device action=console` 限时附加 stdout，但 devicectl 会把信号转发给 App，窗口结束时 App 可能被终止。
-- `apple_dev_simulator_scenario` 的场景注入要求模拟器已 boot；`delete` 必须显式 `confirm: true`；`status_bar` 在视觉矩阵 capture 结束后自动 clear（不会恢复你原来的自定义值）。
+- `apple_dev_simulator_scenario` 的场景注入要求模拟器已 boot；`delete` 必须显式 `confirm: true`；`status_bar` 在视觉矩阵 capture 结束后自动 clear（不会恢复你原来的自定义值）。`record_video` 用固定 `/bin/sh` 包装器在时长到达后发 SIGINT（simctl 只有 SIGINT 会 finalize 视频），设备/路径都以独立 positional 参数传入，脚本本身不含插值。
 - 真机 `sysdiagnose` 可能生成很大的归档；`.ipa` 安装会解压 `Payload/*.app` 后交给 devicectl，签名/Provisioning 仍由项目决定。
 - `apple_dev_test` 默认写 `.xcresult` 并用 Xcode 16+ 的 `xcresulttool get test-results` 读取；更老的 Xcode 会退化为 stdout 解析并在 `notes` 里说明。覆盖率需要在测试时打开 `coverage: true`（`-enableCodeCoverage YES`）。`xcresulttool` 会往 `~/Library/Caches` 写 `TestReport`，插件通过 `xcresultHome`（`CFFIXED_USER_HOME`）把它重定向到工作区；如果 Host 仍是更严格的沙箱，工具会在 `notes`/`warnings` 里给出可读错误。
 - 在 workspace-write 沙箱里直接跑 `xcodebuild test` 可能因 Xcode 测试运行器需要 pseudo-terminal 而报 `Pseudo Terminal Setup Error`；插件的 Host `subprocess` 路径可正常执行（0.8 体检已验证），若用终端/脚本直接跑请切到 Auto/Full access。

@@ -615,7 +615,7 @@ function fakeConfig() {
     developerDir: '',
     derivedDataPath: '.apple-dev/DerivedData',
     logDirectory: '.apple-dev/logs',
-    timeoutMs: 120_000,
+    timeoutMs: 200_000,
     maxOutputBytes: 4 * 1024 * 1024,
   }
 }

@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildStatusBarArgv } from '../lib/simulator-scenario.js'
+import { RECORD_VIDEO_SCRIPT, buildRecordVideoArgv, buildStatusBarArgv } from '../lib/simulator-scenario.js'
 import { createSimulatorScenarioTools, formatScenarioReport } from '../lib/tools-simulator-scenario.js'
 
 const BOOTED = JSON.stringify({
@@ -32,6 +32,10 @@ function runnerWith(devices = BOOTED) {
     const command = argv.join(' ')
     const base = { ok: true, command, argv, exitCode: 0, signal: null, timedOut: false, cancelled: false, stdout: '', stderr: '', durationMs: 1 }
     if (command === 'xcrun simctl list devices --json') return { ...base, stdout: devices }
+    if (argv[0] === '/bin/sh' && argv[1] === '-c') {
+      await writeFile(argv[argv.length - 1], 'movie')
+      return { ...base, stderr: 'Recording started\n' }
+    }
     if (argv[0] === 'xcrun' && argv[1] === 'simctl' && argv[2] === 'ui' && argv.length === 5) return { ...base, stdout: 'light\n' }
     if (argv[0] === 'xcrun' && argv[1] === 'simctl' && argv[2] === 'diagnose') return { ...base, stdout: 'diagnostics\n' }
     if (argv[0] === 'xcrun' && argv[1] === 'simctl') return base
@@ -77,6 +81,21 @@ test('buildStatusBarArgv builds override, clear and list commands', () => {
   assert.throws(() => buildStatusBarArgv({ udid: 'U' }, { batteryLevel: 101 }), /batteryLevel/)
   assert.throws(() => buildStatusBarArgv({ udid: 'U' }, { wifiBars: 4 }), /wifiBars/)
   assert.throws(() => buildStatusBarArgv({ udid: 'U' }, {}), /at least one/)
+})
+
+test('buildRecordVideoArgv wraps recordVideo with a SIGINT finalizer', () => {
+  const argv = buildRecordVideoArgv({ udid: 'U' }, '/tmp/out.mov', { durationSeconds: 3, codec: 'hevc', mask: 'black', force: true })
+  assert.equal(argv[0], '/bin/sh')
+  assert.equal(argv[1], '-c')
+  assert.equal(argv[2], RECORD_VIDEO_SCRIPT)
+  assert.equal(argv[3], 'sh')
+  assert.equal(argv[4], '3')
+  assert.deepEqual(argv.slice(5), [
+    'xcrun', 'simctl', 'io', 'U', 'recordVideo', '--codec=hevc', '--mask=black', '--force', '/tmp/out.mov',
+  ])
+  assert.match(RECORD_VIDEO_SCRIPT, /kill -INT/)
+  assert.throws(() => buildRecordVideoArgv({ udid: 'U' }, ''), /output_path/)
+  assert.throws(() => buildRecordVideoArgv({ udid: 'U' }, '/tmp/x.mov', { durationSeconds: 0 }), /duration_s/)
 })
 
 test('scenario tool validates action and boot state', async (t) => {
@@ -145,6 +164,13 @@ test('scenario tool writes push payloads and collects media/diagnostics', async 
   const media = await tool.execute({ action: 'addmedia', device: 'iPhone 17', paths: [photo, video] }, {})
   assert.equal(media.ok, true)
   assert.equal(media.count, 2)
+
+  const videoPath = join(root, 'screen.mov')
+  const recording = await tool.execute({ action: 'record_video', device: 'iPhone 17', output_path: videoPath, duration_s: 2 }, {})
+  assert.equal(recording.ok, true, recording.error)
+  assert.equal(recording.path, videoPath)
+  assert.equal(recording.size, 5)
+  assert.match(formatScenarioReport(recording), /Duration: 2s/)
 
   const diagnostics = await tool.execute({ action: 'diagnose', device: 'iPhone 17', output_path: join(root, 'diag'), timeout_s: 10 }, {})
   assert.equal(diagnostics.ok, true)

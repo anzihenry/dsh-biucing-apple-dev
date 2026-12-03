@@ -158,8 +158,12 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `listApps`.
 - `lib/simulator-scenario.js` (owned by the Lead): `buildStatusBarArgv`,
   `statusBar`, `getUiSetting`, `setUiSetting`, `openUrl`, `pushNotification`,
-  `privacy`, `location`, `addMedia`, `diagnose`, `resetKeychain`, and the privacy/
-  UI allowlists.
+  `privacy`, `location`, `addMedia`, `recordVideo`, `diagnose`, `resetKeychain`,
+  `buildRecordVideoArgv`, `RECORD_VIDEO_SCRIPT`, and the privacy/UI allowlists.
+  `recordVideo` is the one wrapped command: a fixed `/bin/sh -c` script sends
+  SIGINT to `simctl io recordVideo` after N seconds (the runner's own cancel is
+  SIGTERM, which would leave an unfinalized .mov). The command and every value
+  are positional arguments; the script contains no interpolation.
 - `lib/run.js` (owned by the Lead): `buildSimulatorLaunchArgv`,
   `simulatorChildEnvironment`, `buildSwiftRunArgv`, `productDirectoryMatches`,
   `findBuiltApp`, `readBundleInfo`, `resolvePhysicalDevice`, `installOnDevice`,

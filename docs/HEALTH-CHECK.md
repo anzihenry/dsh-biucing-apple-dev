@@ -1,6 +1,6 @@
 # 插件全量体检（2026-11-21）
 
-> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`；0.10.0 新增 `apple_dev_performance_test`（XCTest 性能基线 gate），共 18 个工具。
+> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`；0.10.0 新增 `apple_dev_performance_test`（XCTest 性能基线 gate）；0.11.0 增加设备矩阵、JSONL 历史和 `apple_dev_performance_trend`，共 19 个工具。
 
 ## 0.9.0 / 0.9.1 增量验证（2026-12-03）
 
@@ -30,6 +30,18 @@
 | 重复 result bundle | 已存在的 `result_bundle_path` | ✅ 在启动 xcodebuild 前返回 `result-bundle-exists` |
 
 说明：真实 `xcodebuild test` 仍需要 pseudo-terminal，本次用 Host 契约的本地 runner 在 full access 下执行；插件 Host `subprocess` 路径此前已用 `apple_dev_test` 验证。
+
+## 0.11.0 增量验证（2026-12-03）
+
+| 链路 | 验证 | 结果 |
+| --- | --- | --- |
+| `devices` 矩阵 | fake-runner 两台设备（iPhone 17 / iPad Pro） | ✅ 两次独立 run、各自 environment/baseline/history，矩阵 gate pass |
+| 性能历史 | 真实 RunDemo 一次性能运行 | ✅ 写入 `history/RunDemo__Debug__Biucing-0.8-Smoke__27.2__iOS.jsonl` |
+| 趋势工具 | 读取同一真实历史 | ✅ 3 个 series（Clock/Memory Peak/Memory Physical），latest/pointCount 正确 |
+| 设备矩阵真实多设备 | 本机只有一个已准备 iPhone 模拟器 | ⚠️ 代码用 fake-runner 覆盖，真实 iPad 矩阵待设备准备后补 |
+| nightly | 文档化 matrix + history + trend 流程 | ✅ 见 `docs/PERFORMANCE.md` |
+
+性能历史是 artifact（默认 `.apple-dev/perf-history`），baseline 仍然是 App 仓库中可 review 的 `PerfBaselines/*.json`。
 
 ## 0.8.0 增量验证（2026-12-03）
 

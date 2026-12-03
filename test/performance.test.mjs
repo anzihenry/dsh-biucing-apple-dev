@@ -16,6 +16,8 @@ import {
   writePerformanceBaseline,
 } from '../lib/perf.js'
 import { createPerformanceTools, formatPerformanceReport } from '../lib/tools-performance.js'
+import { createPerformanceTrendTools, formatTrendReport } from '../lib/tools-performance-trend.js'
+import { appendPerformanceHistory, readPerformanceHistory, summarizePerformanceTrend } from '../lib/perf-history.js'
 import { resolveConfig } from '../lib/runner.js'
 
 function metricsFixture(samples = [0.1, 0.1, 0.1]) {
@@ -120,7 +122,7 @@ function fakeRunner(state) {
     const command = argv.join(' ')
     const base = { ok: true, command, argv, cwd: options.cwd, exitCode: 0, signal: null, timedOut: false, cancelled: false, stdout: '', stderr: '', durationMs: 1 }
     if (command.includes('-list')) return { ...base, stdout: JSON.stringify({ project: { name: 'Demo', schemes: ['Demo'], configurations: ['Debug', 'Release'], targets: ['Demo'] } }) }
-    if (command === 'xcrun simctl list devices --json') return { ...base, stdout: JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-27-2': [{ udid: 'UDID-1', name: 'iPhone 17', state: 'Booted', isAvailable: true }] } }) }
+    if (command === 'xcrun simctl list devices --json') return { ...base, stdout: JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-27-2': [{ udid: 'UDID-1', name: 'iPhone 17', state: 'Booted', isAvailable: true }, { udid: 'UDID-2', name: 'iPad Pro', state: 'Booted', isAvailable: true }] } }) }
     if (argv[0] === 'xcodebuild' && argv.includes('test')) {
       const index = argv.indexOf('-resultBundlePath')
       if (index >= 0) await mkdir(argv[index + 1], { recursive: true })
@@ -134,6 +136,81 @@ function fakeRunner(state) {
   run.calls = calls
   return run
 }
+
+test('performance history appends, filters and summarizes a trend', async (t) => {
+  const root = await makeTemp(t)
+  const environment = { scheme: 'Demo', configuration: 'Release', device: 'iPhone 17', os: '27.2', platform: 'iOS' }
+  const first = await appendPerformanceHistory(root, {
+    recordedAt: '2026-12-01T00:00:00.000Z',
+    environment,
+    gate: 'pass',
+    metrics: [{ test: 'DemoTests/testClock()', metric: 'Clock Monotonic Time', unit: 's', median: 0.1, status: 'pass' }],
+  })
+  const second = await appendPerformanceHistory(root, {
+    recordedAt: '2026-12-02T00:00:00.000Z',
+    environment,
+    gate: 'pass',
+    metrics: [{ test: 'DemoTests/testClock()', metric: 'Clock Monotonic Time', unit: 's', median: 0.12, status: 'regression' }],
+  })
+  assert.equal(first.ok, true)
+  assert.equal(second.ok, true)
+  const read = await readPerformanceHistory(root)
+  assert.equal(read.ok, true)
+  assert.equal(read.records.length, 2)
+  const series = summarizePerformanceTrend(read.records, { limit: 10 })
+  assert.equal(series.length, 1)
+  assert.equal(series[0].latest, 0.12)
+  assert.equal(series[0].previous, 0.1)
+  assert.ok(Math.abs(series[0].deltaPercent - 20) < 1e-9)
+  assert.equal(series[0].pointCount, 2)
+  const trendTool = createPerformanceTrendTools(fakeContext(root), {}, async () => ({ ok: true }))[0]
+  const report = await trendTool.execute({ history_path: root, device: 'iPhone 17' }, {})
+  assert.equal(report.ok, true)
+  assert.equal(report.series.length, 1)
+  assert.match(formatTrendReport(report), /Clock Monotonic Time/)
+})
+
+test('performance matrix runs each device with its own baseline and history', async (t) => {
+  const root = await makeTemp(t)
+  await mkdir(join(root, 'Demo.xcodeproj'), { recursive: true })
+  const state = { samples: [0.1, 0.1, 0.1] }
+  const runner = fakeRunner(state)
+  const config = resolveConfig({
+    xcodebuild: 'xcodebuild',
+    derivedDataPath: join(root, 'DerivedData'),
+    logDirectory: join(root, 'logs'),
+    testResultsDirectory: join(root, 'test-results'),
+    xcresultHome: join(root, '.xcresult-home'),
+    timeoutMs: 120000,
+  })
+  const tool = createPerformanceTools(fakeContext(root), config, runner)[0]
+  const result = await tool.execute({
+    path: root,
+    scheme: 'Demo',
+    configuration: 'Release',
+    only_testing: ['DemoTests/testPerformanceClock()'],
+    devices: ['iPhone 17', 'iPad Pro'],
+    baseline_directory: join(root, 'PerfBaselines'),
+    history_path: join(root, 'history'),
+  }, {})
+  assert.equal(result.ok, true, result.error)
+  assert.equal(result.matrix, true)
+  assert.equal(result.runs.length, 2)
+  assert.equal(result.gate, 'pass')
+  assert.equal(result.runs[0].environment.device, 'iPhone 17')
+  assert.equal(result.runs[1].environment.device, 'iPad Pro')
+  assert.equal(result.runs[0].baseline.exists, false)
+  assert.equal(result.runs[1].baseline.exists, false)
+  assert.ok(result.runs[0].historyPath)
+  assert.ok(result.runs[1].historyPath)
+  assert.match(formatPerformanceReport(result), /Matrix: 2 device/)
+
+  const trendTool = createPerformanceTrendTools(fakeContext(root), {}, runner)[0]
+  const trend = await trendTool.execute({ history_path: join(root, 'history'), scheme: 'Demo', limit: 10 }, {})
+  assert.equal(trend.ok, true)
+  assert.ok(trend.series.length >= 2)
+  assert.match(formatTrendReport(trend), /Series/)
+})
 
 test('apple_dev_performance_test creates a baseline, then gates a regression', async (t) => {
   const root = await makeTemp(t)

@@ -1,0 +1,133 @@
+# App performance testing with `apple_dev_performance_test`
+
+This guide is about the **app under development**, not the plugin's own overhead. It uses XCTest `measure(metrics:)`, the `.xcresult` metric samples, a reviewable JSON baseline, and optional nightly history.
+
+## 1. Add a performance test target
+
+Create a dedicated `AppPerformanceTests` target (unit or UI test) and keep functional tests out of it. A small start:
+
+~~~swift
+final class LaunchPerformanceTests: XCTestCase {
+    func testColdLaunch() {
+        let app = XCUIApplication()
+        measure(metrics: [
+            XCTApplicationLaunchMetric(waitUntilApplicationBoardIsIdle: true)
+        ]) {
+            app.launch()
+        }
+    }
+}
+
+final class FeedPerformanceTests: XCTestCase {
+    func testFeedScroll() {
+        let app = XCUIApplication()
+        app.launch()
+        measure(metrics: [
+            XCTClockMetric(),
+            XCTMemoryMetric(application: app),
+            XCTHitchMetric(application: app)
+        ]) {
+            app.swipeUp()
+        }
+    }
+}
+~~~
+
+Use a fixed simulator model, OS, appearance, Dynamic Type, locale and test data. Run a **Release/Profile** build, not Debug. If the unit test target uses `@testable import`, Release testability is off by default; use a Profile configuration with `ENABLE_TESTABILITY=YES` or move launch/scroll tests to a UI test target.
+
+## 2. First run: create the baseline
+
+~~~json
+{
+  "scheme": "MyApp",
+  "configuration": "Release",
+  "only_testing": ["MyAppPerformanceTests/LaunchPerformanceTests/testColdLaunch"],
+  "baseline_directory": "PerfBaselines",
+  "history_path": ".apple-dev/perf-history",
+  "update_baseline": true
+}
+~~~
+
+The baseline is written to `PerfBaselines/<scheme>-<device>-<os>-<configuration>.json`. **Commit that file** with the feature, after reviewing the numbers. `.apple-dev/perf-history` is an artifact and stays out of git.
+
+## 3. Feature loop
+
+~~~json
+{
+  "scheme": "MyApp",
+  "configuration": "Release",
+  "only_testing": ["MyAppPerformanceTests/FeedPerformanceTests/testFeedScroll"],
+  "baseline_directory": "PerfBaselines",
+  "tolerance_percent": 10,
+  "strict_environment": true
+}
+~~~
+
+The default gate is:
+
+- median current > baseline by more than `tolerance_percent` **and**
+- absolute delta above the unit floor (time 0.1ms, memory 2MB, hitches 1, bytes 2MB)
+
+If the change is intentional, rerun with `update_baseline: true` and commit the baseline diff. If a regression is reported and you need a deep dive, use `apple_dev_performance_profile` (xctrace); do not use xctrace as the daily gate.
+
+## 4. Device matrix
+
+`devices` runs the same tests sequentially, one baseline per environment:
+
+~~~json
+{
+  "scheme": "MyApp",
+  "configuration": "Release",
+  "only_testing": ["MyAppPerformanceTests/LaunchPerformanceTests/testColdLaunch"],
+  "devices": ["iPhone 17", "iPad Pro 13-inch (M4)"],
+  "baseline_directory": "PerfBaselines",
+  "history_path": ".apple-dev/perf-history"
+}
+~~~
+
+`baseline_path` and `result_bundle_path` cannot be combined with `devices`; each device gets its own generated bundle and per-environment baseline. Matrix runs are simulator-only by default; a physical-device run needs a valid signing setup and an explicit destination per run.
+
+## 5. Nightly and history
+
+A nightly run should use the same fixed environment as the baseline. Example DSH scheduled prompt:
+
+~~~text
+Run the app performance suite for /abs/MyApp:
+apple_dev_performance_test with scheme=MyApp, configuration=Release,
+only_testing=["MyAppPerformanceTests/LaunchPerformanceTests/testColdLaunch",
+"MyAppPerformanceTests/FeedPerformanceTests/testFeedScroll"],
+devices=["iPhone 17","iPad Pro 13-inch (M4)"],
+baseline_directory="PerfBaselines",
+history_path=".apple-dev/perf-history".
+Do not update baselines. Report regressions and environment mismatches,
+then call apple_dev_performance_trend and summarize the last 14 days.
+~~~
+
+Each run appends one JSONL record per environment to `.apple-dev/perf-history/<env>.jsonl`. Read it with:
+
+~~~json
+{
+  "history_path": ".apple-dev/perf-history",
+  "scheme": "MyApp",
+  "device": "iPhone 17",
+  "limit": 20
+}
+~~~
+
+`apple_dev_performance_trend` is read-only and returns latest/previous/min/max/delta per test+metric. Upload the nightly artifacts:
+
+- `.xcresult` bundles
+- `.apple-dev/perf-history/`
+- the current `PerfBaselines/` (to compare what CI used)
+
+## 6. Environment policy
+
+Baselines are keyed by scheme, configuration, device, OS and platform. A different device or Xcode version marks the baseline as environment-mismatch. Keep one baseline per environment; `strict_environment: true` turns the warning into a gate. Do not compare a simulator baseline with a physical-device baseline.
+
+## 7. Common failures
+
+- **No metrics**: the test did not call `measure(metrics:)`, or the selected test is functional only.
+- **Release build/testability**: use a Profile configuration with testability enabled, or UI tests.
+- **Pseudo-terminal**: direct `xcodebuild test` in workspace-write bash may need full access; the DSH Host `subprocess` path is the intended route.
+- **Cold simulator**: boot it before the run; first boot is not part of app performance.
+- **Result bundle path exists**: xcodebuild will not overwrite it; the tool rejects the path before running.

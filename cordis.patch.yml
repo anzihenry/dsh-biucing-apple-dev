@@ -1,9 +1,10 @@
 # dsh-biucing-apple-dev: Apple platform development, debugging and testing.
 #
-# The Host row carries the whole feature: eighteen agent tools — environment,
+# The Host row carries the whole feature: nineteen agent tools — environment,
 # project, build, test, run, simulator, simulator scenarios, device, logs, signing,
-# xcresult reading, visual/release/profile and performance tests, plus the three
-# Xcode MCP gateway tools (status, tools, call) — one read-only status route and one
+# xcresult reading, visual/release/profile, performance tests and performance
+# trends, plus the three Xcode MCP gateway tools (status, tools, call) — one
+# read-only status route and one
 # action route that the "Apple Dev" settings page calls. The Client half
 # (client.js) renders that page, including the Xcode MCP status card; the Host
 # half works without it.

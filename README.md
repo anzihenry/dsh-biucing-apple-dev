@@ -20,7 +20,8 @@
 | `apple_dev_logs` | 模拟器日志：`show`（历史，按 process/subsystem/category/消息过滤，支持 info/debug 级别与原始 predicate）、`stream`（限时实时捕获并落盘）、最近的 `.ips` 崩溃报告，以及用 dSYM + `atos` 的崩溃符号化（`symbolicate`）。 |
 | `apple_dev_signing` | 签名身份、Provisioning Profile（解码后的元数据）、`codesign -dv`、entitlements、`codesign --verify` / `spctl` 评估。 |
 | `apple_dev_performance_profile` | 性能剖析（`xctrace`）：`templates`、`record`（host/模拟器/真机，attach/launch/all，时长上限 600s）、`toc`、`show`（call tree/summary/list，markdown/text）、`traces`。SIP 保护的 Apple 二进制不可 attach；分析核心被文件沙箱阻止时会明确提示。 |
-| `apple_dev_performance_test` | XCTest 性能测试：跑 `measure(metrics:)`、读 `.xcresult` 的 XCTMetric、与 App 仓库的 `PerfBaselines/*.json` 比 median，按百分比+绝对下限 gate；支持 `update_baseline`。`xctrace` 用于回归定位。 |
+| `apple_dev_performance_test` | XCTest 性能测试：跑 `measure(metrics:)`、读 `.xcresult` 的 XCTMetric、与 App 仓库的 `PerfBaselines/*.json` 比 median，按百分比+绝对下限 gate；支持 `devices` 设备矩阵、`update_baseline` 和 JSONL 历史。`xctrace` 用于回归定位。 |
+| `apple_dev_performance_trend` | 读 `.apple-dev/perf-history` 的 JSONL，按环境/测试/metric 输出最新趋势（latest/previous/min/max/delta）。 |
 | `apple_dev_release` | 发布链路：`archive`（`xcodebuild archive`，输出 `.xcarchive` 与 dSYMs）、`export`（`-exportArchive` + 生成/自带 ExportOptions.plist，输出 IPA）、`lanes`（查找 Fastfile 并列出 lane）、`lane`（运行 fastlane lane，上传交给项目自己的 `beta`/`deliver` lane）。 |
 | `apple_dev_visual` | 截图基线与像素回归：`capture`（模拟器截图 / 现有 PNG / Xcode MCP Preview）、`approve`、`compare`（带容差的像素 diff + 红色标注 diff 图）、`list`。模拟器支持 `matrix: true` 按设备/系统/外观分基线、`devices` 批量采集，以及固定状态栏/外观的确定性截图。 |
 | `apple_dev_xcode_status` | Xcode 内置 MCP server 的连接状态：bridge、server 版本、工具数、打开的 workspace、是否待审批。 |
@@ -114,6 +115,8 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
 - “在 iPhone 17 上跑单元测试，只跑 LoginTests” → `apple_dev_test`（`only_testing`）
 - “看下 CI 产出的那个 .xcresult 为什么失败” → `apple_dev_test_results`（`path`）
 - “这个 feature 有没有把冷启动/列表滚动做慢” → `apple_dev_performance_test`（`only_testing` + `PerfBaselines`）
+- “在 iPhone/iPad 矩阵上跑同一组性能用例” → `apple_dev_performance_test`（`devices`）
+- “看最近 14 天的启动耗时趋势” → `apple_dev_performance_trend`（`history_path` + `limit`）
 - “把构建出来的 App 装到模拟器并启动，给我最近 5 分钟 App 的日志” → `apple_dev_simulator`（install/launch）→ `apple_dev_logs`
 - “这个 App 为什么装不上？看下签名与 entitlements” → `apple_dev_signing`
 
@@ -129,7 +132,7 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
 
 ## 开发与测试
 
-一次覆盖全部工具的真实执行记录（含受签名限制的项）见 [`docs/HEALTH-CHECK.md`](docs/HEALTH-CHECK.md)。
+一次覆盖全部工具的真实执行记录（含受签名限制的项）见 [`docs/HEALTH-CHECK.md`](docs/HEALTH-CHECK.md)。App 性能测试（XCTest metrics、基线、设备矩阵、nightly/趋势）见 [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)。
 
 ```bash
 cd dsh-biucing-apple-dev
@@ -162,7 +165,9 @@ node --test
 | `lib/tools-run.js` | `apple_dev_run` 编排（build → install → launch → console） |
 | `lib/xcresult.js` | `.xcresult` 摘要/用例/指标/覆盖率/附件读取 |
 | `lib/perf.js` | XCTest 性能 metrics 的 median/baseline/环境对比 |
-| `lib/tools-performance.js` | `apple_dev_performance_test` 工具 |
+| `lib/perf-history.js` | 性能运行历史的 JSONL 追加/读取/趋势汇总 |
+| `lib/tools-performance.js` | `apple_dev_performance_test` 工具（含 devices 矩阵） |
+| `lib/tools-performance-trend.js` | `apple_dev_performance_trend` 工具 |
 | `lib/tools-xcresult.js` | `apple_dev_test_results` 工具 |
 | `lib/tools-*.js` | 其余工具的 schema / execute / render |
 | `lib/mcp.js` | Xcode MCP stdio 客户端（JSON-RPC、懒连接、超时与重连） |
@@ -189,6 +194,8 @@ node --test
 - `apple_dev_test` 默认写 `.xcresult` 并用 Xcode 16+ 的 `xcresulttool get test-results` 读取；更老的 Xcode 会退化为 stdout 解析并在 `notes` 里说明。覆盖率需要在测试时打开 `coverage: true`（`-enableCodeCoverage YES`）。`xcresulttool` 会往 `~/Library/Caches` 写 `TestReport`，插件通过 `xcresultHome`（`CFFIXED_USER_HOME`）把它重定向到工作区；如果 Host 仍是更严格的沙箱，工具会在 `notes`/`warnings` 里给出可读错误。
 - `apple_dev_performance_test` 使用 XCTest `measure(metrics:)` 的 samples，不是 `xctrace`；默认 `Release`、`-enableCodeCoverage NO`、关闭并行。基线默认写到 App 仓库的 `PerfBaselines/<scheme>-<device>-<os>-<configuration>.json`，首次用 `update_baseline: true` 生成，之后 review 再提交。设备/OS/Xcode 变化会标记 environment mismatch，按 `strict_environment` 决定是否阻塞。
 - 如果性能用例在 unit test 里用 `@testable import`，Release 默认关闭 testability；此时使用带 `ENABLE_TESTABILITY=YES` 的 Profile 配置，或把启动/滚动等用例放到 UI Test target（`configuration` 不要用 Debug，否则测到的是调试构建）。
+- `devices` 矩阵按设备顺序执行，每个环境独立 baseline/result bundle；`baseline_path` 和 `result_bundle_path` 不能与多设备矩阵同时使用。矩阵目前面向模拟器；真机需要签名和显式 destination。
+- `apple_dev_performance_test` 每次成功运行会往 `.apple-dev/perf-history/<env>.jsonl` 追加一条记录（默认），用 `apple_dev_performance_trend` 读取；历史是 artifact，不代替 App 仓库里的 `PerfBaselines/*.json`。
 - 在 workspace-write 沙箱里直接跑 `xcodebuild test` 可能因 Xcode 测试运行器需要 pseudo-terminal 而报 `Pseudo Terminal Setup Error`；插件的 Host `subprocess` 路径可正常执行（0.8 体检已验证），若用终端/脚本直接跑请切到 Auto/Full access。
 - 构建/测试日志解析覆盖常见 `xcodebuild` 与 `swift test` 输出（XCTest 与 Swift Testing 两种计数）；极端自定义 formatter 可能让部分错误行只出现在 `logPath` 中。
 - 设置页的视觉呈现（明暗主题、导航项排布）需在运行中的 GUI 里人工确认；本仓库的自动验证覆盖注册、路由契约与页面状态机。

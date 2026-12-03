@@ -143,8 +143,11 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `visualPaths`, `storeCapture`, `approveBaseline`, `listVisualEntries`,
   `pngToBmp`, `bmpToPng`, `loadPngPixels`.
 - `lib/release.js` (owned by the Lead): `buildArchiveArgv`, `buildExportArgv`,
-  `buildExportOptionsPlist`, `buildLaneArgv`, `parseReleaseOutput`,
-  `parseLanes`, `findFastlaneRoot`, `latestArchive`, `findIpa`.
+  `buildExportOptionsPlist`, `buildNotarizeArgv`, `buildStaplerArgv`,
+  `buildAltoolArgv`, `buildLaneArgv`, `parseReleaseOutput`, `parseLanes`,
+  `findFastlaneRoot`, `latestArchive`, `findIpa`. Notarize uses a keychain
+  profile; validate/upload uses an API Key ID/Issuer (optional `.p8` path),
+  never a password.
 - `lib/profile.js` (owned by the Lead): `buildTemplatesArgv`,
   `buildInstrumentsArgv`, `buildRecordArgv`, `buildTocArgv`, `buildShowArgv`,
   `parseTemplates`, `parseTocMarkdown`, `countInstruments`, `listTraces`,
@@ -211,10 +214,11 @@ One owner per file, so concurrent changes never collide:
 | Performance profiling | `lib/profile.js`, `lib/tools-profile.js`, `test/profile.test.mjs` |
 | App performance tests | `lib/perf.js`, `lib/tools-performance.js`, `lib/perf-history.js`, `lib/tools-performance-trend.js`, `test/performance.test.mjs` |
 | Project inspection, build and test | `lib/project.js`, `lib/build.js`, `lib/test.js`, `lib/tools-project.js` |
-| Diagnostics: signing and logs | `lib/signing.js`, `lib/logs.js`, `lib/tools-diag.js` |
+| Diagnostics: signing and logs | `lib/signing.js`, `lib/logs.js`, `lib/tools-diag.js`; `diagnose` cross-checks app/profile/device, `repair` builds with `-allowProvisioningUpdates` |
 | Run orchestration | `lib/run.js`, `lib/tools-run.js`, `test/run.test.mjs` |
 | Result bundles | `lib/xcresult.js`, `lib/tools-xcresult.js`, `test/xcresult.test.mjs` |
 | Settings page (Client half) | `client.js` |
+| CI contract | `scripts/apple-dev-ci.mjs`, `docs/CI.md` |
 
 Installation and verification are Lead steps: contributors validate with
 `node --check <file>` and `node --test` and do not run Plugin Manager

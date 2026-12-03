@@ -48,7 +48,7 @@ import {
   summarizeProvisioningProfile,
   verifyApp,
 } from '../lib/signing.js'
-import { createDiagTools } from '../lib/tools-diag.js'
+import { createDiagTools, formatSigningResult } from '../lib/tools-diag.js'
 
 /* ------------------------------------------------------------------------- *
  * Fixtures
@@ -246,7 +246,7 @@ test('createDiagTools returns exactly the two valid plain tool definitions', () 
   }
 
   const signing = tools.find((tool) => tool.name === 'apple_dev_signing')
-  assert.deepEqual(signing.parameters.properties.action.enum, ['identities', 'profiles', 'inspect', 'entitlements', 'verify'])
+  assert.deepEqual(signing.parameters.properties.action.enum, ['identities', 'profiles', 'inspect', 'entitlements', 'verify', 'diagnose', 'repair'])
   assert.equal(signing.parameters.properties.path.type, 'string')
   assert.equal(signing.parameters.properties.limit.type, 'integer')
 
@@ -896,6 +896,57 @@ test('listCrashReports filters extensions, orders by mtime and honours limit', a
 /* ------------------------------------------------------------------------- *
  * Tool execution through the fake runner
  * ------------------------------------------------------------------------- */
+
+test('apple_dev_signing repair dry-run returns the signing flags without a build', async () => {
+  const tools = createDiagTools(fakeContext(), {}, fakeRunner())
+  const signing = tools.find((tool) => tool.name === 'apple_dev_signing')
+  const result = await signing.execute({
+    action: 'repair',
+    path: '/tmp',
+    scheme: 'App',
+    dry_run: true,
+    allow_device_registration: true,
+  }, {})
+  assert.equal(result.ok, true)
+  assert.equal(result.dryRun, true)
+  assert.deepEqual(result.flags, ['-allowProvisioningUpdates', '-allowProvisioningDeviceRegistration'])
+  assert.match(formatSigningResult(result), /Dry run/)
+})
+
+test('apple_dev_signing diagnose cross-checks app bundle/team and reports a missing embedded profile', async (t) => {
+  const root = await makeTempDirectory(t)
+  const app = join(root, 'Demo.app')
+  await mkdir(app, { recursive: true })
+  await writeFile(join(app, 'Info.plist'), 'placeholder')
+  const runner = fakeRunner((argv) => {
+    const command = argv.join(' ')
+    if (command.includes('codesign -dv')) {
+      return { ok: true, stderr: 'Executable=' + app + '/Demo\nIdentifier=com.demo.app\nTeamIdentifier=TEAM1\nAuthority=Apple Development: Test\n' }
+    }
+    if (command.includes('codesign -d -r-')) return { ok: true, stderr: 'designated => identifier "com.demo.app"\n' }
+    if (command.includes('codesign -d --entitlements')) {
+      return { ok: true, stdout: '<plist><dict><key>application-identifier</key><string>TEAM1.com.demo.app</string></dict></plist>' }
+    }
+    if (command.startsWith('plutil -convert json -o - -')) return { ok: true, stdout: JSON.stringify({ 'application-identifier': 'TEAM1.com.demo.app' }) }
+    if (command.startsWith('plutil -convert json -o - ')) return { ok: true, stdout: JSON.stringify({ CFBundleIdentifier: 'com.demo.app' }) }
+    if (command.includes('codesign --verify')) return { ok: true, stdout: '' }
+    if (command.includes('spctl')) return { ok: true, stderr: 'accepted\n' }
+    return undefined
+  })
+  const tools = createDiagTools(fakeContext(root), {}, runner)
+  const signing = tools.find((tool) => tool.name === 'apple_dev_signing')
+  const result = await signing.execute({
+    action: 'diagnose',
+    path: app,
+    team_id: 'TEAM1',
+  }, {})
+  assert.equal(result.ok, true, result.error)
+  assert.equal(result.app.bundleId, 'com.demo.app')
+  assert.equal(result.app.teamIdentifier, 'TEAM1')
+  assert.equal(result.status, 'warning')
+  assert.ok(result.issues.some((issue) => issue.code === 'missing-profile'))
+  assert.match(formatSigningResult(result), /missing-profile/)
+})
 
 test('apple_dev_signing identities executes through the runner and returns ok for an empty keychain', async () => {
   const tools = createDiagTools(fakeContext(), {}, fakeRunner({

@@ -9,10 +9,13 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { resolveConfig } from '../lib/runner.js'
 import {
+  buildAltoolArgv,
   buildArchiveArgv,
   buildExportArgv,
   buildExportOptionsPlist,
   buildLaneArgv,
+  buildNotarizeArgv,
+  buildStaplerArgv,
   findFastlaneRoot,
   isValidLaneName,
   latestArchive,
@@ -57,6 +60,29 @@ test('argv builders keep one argument per value', () => {
     ['xcodebuild', '-exportArchive', '-archivePath', '/out/App.xcarchive', '-exportPath', '/out/ipa', '-exportOptionsPlist', '/out/ExportOptions.plist'],
   )
   assert.deepEqual(buildLaneArgv({ lane: 'beta', env: 'staging', extraArgs: ['--verbose'] }), ['fastlane', 'beta', '--env', 'staging', '--verbose'])
+  assert.deepEqual(
+    buildArchiveArgv({ containerKind: 'project', containerPath: '/p/App.xcodeproj', scheme: 'App', archivePath: '/out/App.xcarchive', allowProvisioningUpdates: true, allowProvisioningDeviceRegistration: true }),
+    ['xcodebuild', 'archive', '-project', '/p/App.xcodeproj', '-scheme', 'App', '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-archivePath', '/out/App.xcarchive', '-allowProvisioningUpdates', '-allowProvisioningDeviceRegistration'],
+  )
+  assert.deepEqual(
+    buildExportArgv({ archivePath: '/a.xcarchive', exportPath: '/out', plistPath: '/out/ExportOptions.plist', allowProvisioningUpdates: true }),
+    ['xcodebuild', '-exportArchive', '-archivePath', '/a.xcarchive', '-exportPath', '/out', '-exportOptionsPlist', '/out/ExportOptions.plist', '-allowProvisioningUpdates'],
+  )
+})
+
+test('notarize/staple/altool argv keep credentials and paths separate', () => {
+  assert.deepEqual(
+    buildNotarizeArgv({ artifactPath: '/out/App.zip', keychainProfile: 'notary', wait: true, timeout: '20m' }),
+    ['xcrun', 'notarytool', 'submit', '/out/App.zip', '--keychain-profile', 'notary', '--output-format', 'json', '--wait', '--timeout', '20m'],
+  )
+  assert.deepEqual(buildStaplerArgv('/out/App.app'), ['xcrun', 'stapler', 'staple', '/out/App.app'])
+  assert.deepEqual(buildStaplerArgv('/out/App.app', { validate: true }), ['xcrun', 'stapler', 'validate', '/out/App.app'])
+  assert.deepEqual(
+    buildAltoolArgv({ action: 'upload', artifactPath: '/out/App.ipa', apiKey: 'KEYID', apiIssuer: 'ISSUER', p8FilePath: '/keys/AuthKey.p8' }),
+    ['xcrun', 'altool', '--upload-app', '-f', '/out/App.ipa', '--api-key', 'KEYID', '--api-issuer', 'ISSUER', '--p8-file-path', '/keys/AuthKey.p8'],
+  )
+  assert.throws(() => buildNotarizeArgv({ artifactPath: '/x' }), /keychain_profile/)
+  assert.throws(() => buildAltoolArgv({ action: 'validate', artifactPath: '/x' }), /api_key/)
 })
 
 test('ExportOptions.plist carries method/team/signing and escapes values', () => {
@@ -66,6 +92,18 @@ test('ExportOptions.plist carries method/team/signing and escapes values', () =>
   assert.match(plist, /<key>signingStyle<\/key>\s*<string>manual<\/string>/)
   assert.match(plist, /<key>uploadSymbols<\/key>\s*<false\/>/)
   assert.match(buildExportOptionsPlist({ method: 'nonsense' }), /<string>app-store-connect<\/string>/)
+  const rich = buildExportOptionsPlist({
+    method: 'app-store-connect',
+    provisioningProfiles: { 'com.demo.app': 'Demo AppStore' },
+    manageAppVersionAndBuildNumber: false,
+    signingCertificate: 'Apple Distribution',
+    iCloudContainerEnvironment: 'Production',
+  })
+  assert.match(rich, /provisioningProfiles/)
+  assert.match(rich, /com\.demo\.app/)
+  assert.match(rich, /manageAppVersionAndBuildNumber/)
+  assert.match(rich, /Apple Distribution/)
+  assert.match(rich, /Production/)
 })
 
 test('parseReleaseOutput recognizes archive/export results and errors', () => {
@@ -125,6 +163,44 @@ test('release tool archives a project with a fake runner', async () => {
     assert.equal(calls[0].argv.includes('-project'), true)
     assert.equal(calls[0].argv.includes('-scheme'), true)
     assert.match(formatReleaseReport(result), /ARCHIVE SUCCEEDED/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('release tool notarizes, staples and validates/uploads with API-key auth', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'apple-dev-ship-'))
+  try {
+    const artifact = join(root, 'App.zip')
+    await writeFile(artifact, 'zip')
+    const calls = []
+    const runner = async (argv) => {
+      calls.push(argv)
+      if (argv.includes('notarytool')) return ok(JSON.stringify({ id: 'sub-1', status: 'Accepted' }))
+      if (argv.includes('stapler')) return ok('The staple and validate action worked!')
+      if (argv.includes('altool')) return ok('No errors uploading ' + artifact)
+      return ok('')
+    }
+    const ctx = { get: (service) => (service === 'workingDirectory' ? { defaultDirectory: root } : undefined) }
+    const tool = createReleaseTools(ctx, resolveConfig({ logDirectory: join(root, 'logs') }), runner)[0]
+
+    const notarized = await tool.execute({ action: 'notarize', artifact_path: artifact, keychain_profile: 'notary' }, {})
+    assert.equal(notarized.ok, true, notarized.error)
+    assert.equal(notarized.submissionId, 'sub-1')
+    assert.equal(notarized.status, 'Accepted')
+    assert.match(formatReleaseReport(notarized), /ACCEPTED/)
+
+    const stapled = await tool.execute({ action: 'staple', artifact_path: artifact }, {})
+    assert.equal(stapled.ok, true, stapled.error)
+
+    const validated = await tool.execute({ action: 'validate', artifact_path: artifact, api_key: 'KEYID', api_issuer: 'ISSUER' }, {})
+    assert.equal(validated.ok, true, validated.error)
+    const upload = await tool.execute({ action: 'upload', artifact_path: artifact, api_key: 'KEYID', api_issuer: 'ISSUER' }, {})
+    assert.equal(upload.ok, true, upload.error)
+    const altoolCall = calls.find((argv) => argv.includes('altool') && argv.includes('--upload-app'))
+    assert.ok(altoolCall.includes('--api-key'))
+    assert.ok(altoolCall.includes('KEYID'))
+    assert.ok(altoolCall.includes('--api-issuer'))
   } finally {
     await rm(root, { recursive: true, force: true })
   }

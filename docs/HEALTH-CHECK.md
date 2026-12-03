@@ -1,6 +1,6 @@
 # 插件全量体检（2026-11-21）
 
-> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`；0.10.0 新增 `apple_dev_performance_test`（XCTest 性能基线 gate）；0.11.0 增加设备矩阵、JSONL 历史和 `apple_dev_performance_trend`，共 19 个工具。
+> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`；0.10.0 新增 `apple_dev_performance_test`（XCTest 性能基线 gate）；0.11.0 增加设备矩阵、JSONL 历史和 `apple_dev_performance_trend`；1.0.0 增加签名 diagnose/repair、公证/stapling、ASC validate/upload 和 CI 契约，共 19 个工具。
 
 ## 0.9.0 / 0.9.1 增量验证（2026-12-03）
 
@@ -30,6 +30,18 @@
 | 重复 result bundle | 已存在的 `result_bundle_path` | ✅ 在启动 xcodebuild 前返回 `result-bundle-exists` |
 
 说明：真实 `xcodebuild test` 仍需要 pseudo-terminal，本次用 Host 契约的本地 runner 在 full access 下执行；插件 Host `subprocess` 路径此前已用 `apple_dev_test` 验证。
+
+## 1.0.0 增量验证（2026-12-03）
+
+| 链路 | 验证 | 结果 |
+| --- | --- | --- |
+| 签名 diagnose | fake app + codesign/plutil/verify runner | ✅ bundle/team/embedded profile 缺失被报告，status=warning |
+| 签名 repair | dry_run | ✅ 返回 `-allowProvisioningUpdates` / 设备注册 flags，不执行 build |
+| notarize / staple | notarytool + stapler fake runner | ✅ status/submissionId/staple 结果与 argv 正确 |
+| validate / upload | altool API Key/Issuer fake runner | ✅ 无密码，argv 正确 |
+| CI wrapper | 真实 RunDemo 两次 gate | ✅ 首次 update baseline、第二次 strict gate 均 exit 0；manifest 写入 `.apple-dev/ci/perf-manifest.json` |
+
+说明：本机只有 0 个有效签名身份，Profile 已过期，因此没有执行真实 notarize/upload；命令构造与工具行为由 fake runner 覆盖。真实发布需要先在 Xcode 登录有效账号、安装证书和 Profile，或提供 ASC API Key。
 
 ## 0.11.0 增量验证（2026-12-03）
 

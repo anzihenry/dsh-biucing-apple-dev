@@ -18,11 +18,11 @@
 | `apple_dev_simulator_scenario` | 模拟器场景注入：openurl、push、privacy、status_bar、ui（外观/动态字体/对比度）、location、addmedia、record_video（限时 .mov，SIGINT finalize）、diagnose、keychain reset。 |
 | `apple_dev_device` | 真机（`devicectl`）：列出已配对设备、详情/已装应用/运行进程、安装 `.app`/`.ipa`、卸载、启动/终止、截屏、限时 console、sysdiagnose。 |
 | `apple_dev_logs` | 模拟器日志：`show`（历史，按 process/subsystem/category/消息过滤，支持 info/debug 级别与原始 predicate）、`stream`（限时实时捕获并落盘）、最近的 `.ips` 崩溃报告，以及用 dSYM + `atos` 的崩溃符号化（`symbolicate`）。 |
-| `apple_dev_signing` | 签名身份、Provisioning Profile（解码后的元数据）、`codesign -dv`、entitlements、`codesign --verify` / `spctl` 评估。 |
+| `apple_dev_signing` | 签名身份、Provisioning Profile（解码后的元数据）、`codesign -dv`、entitlements、`codesign --verify` / `spctl` 评估；`diagnose` 交叉检查 bundle/team/entitlements/embedded profile/device，`repair` 用 `-allowProvisioningUpdates` 让 Xcode 更新自动签名（可 dry_run）。 |
 | `apple_dev_performance_profile` | 性能剖析（`xctrace`）：`templates`、`record`（host/模拟器/真机，attach/launch/all，时长上限 600s）、`toc`、`show`（call tree/summary/list，markdown/text）、`traces`。SIP 保护的 Apple 二进制不可 attach；分析核心被文件沙箱阻止时会明确提示。 |
 | `apple_dev_performance_test` | XCTest 性能测试：跑 `measure(metrics:)`、读 `.xcresult` 的 XCTMetric、与 App 仓库的 `PerfBaselines/*.json` 比 median，按百分比+绝对下限 gate；支持 `devices` 设备矩阵、`update_baseline` 和 JSONL 历史。`xctrace` 用于回归定位。 |
 | `apple_dev_performance_trend` | 读 `.apple-dev/perf-history` 的 JSONL，按环境/测试/metric 输出最新趋势（latest/previous/min/max/delta）。 |
-| `apple_dev_release` | 发布链路：`archive`（`xcodebuild archive`，输出 `.xcarchive` 与 dSYMs）、`export`（`-exportArchive` + 生成/自带 ExportOptions.plist，输出 IPA）、`lanes`（查找 Fastfile 并列出 lane）、`lane`（运行 fastlane lane，上传交给项目自己的 `beta`/`deliver` lane）。 |
+| `apple_dev_release` | 发布链路：`archive`（可选 `-allowProvisioningUpdates` / 设备注册）、`export`（ExportOptions 支持 `provisioning_profiles`、版本号管理、signingCertificate、iCloud 环境）、`notarize`（notarytool keychain profile + staple）、`staple`、`validate`/`upload`（altool API Key ID/Issuer，不接收密码）、`lanes`/`lane`（fastlane 上传 lane）。 |
 | `apple_dev_visual` | 截图基线与像素回归：`capture`（模拟器截图 / 现有 PNG / Xcode MCP Preview）、`approve`、`compare`（带容差的像素 diff + 红色标注 diff 图）、`list`。模拟器支持 `matrix: true` 按设备/系统/外观分基线、`devices` 批量采集，以及固定状态栏/外观的确定性截图。 |
 | `apple_dev_xcode_status` | Xcode 内置 MCP server 的连接状态：bridge、server 版本、工具数、打开的 workspace、是否待审批。 |
 | `apple_dev_xcode_tools` | Xcode MCP 工具的紧凑目录（名称、必填参数、是否改工程文件、一句话说明），支持 `query` 过滤。 |
@@ -117,6 +117,9 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
 - “这个 feature 有没有把冷启动/列表滚动做慢” → `apple_dev_performance_test`（`only_testing` + `PerfBaselines`）
 - “在 iPhone/iPad 矩阵上跑同一组性能用例” → `apple_dev_performance_test`（`devices`）
 - “看最近 14 天的启动耗时趋势” → `apple_dev_performance_trend`（`history_path` + `limit`）
+- “这个签名到底哪里不对/能不能让 Xcode 修一下” → `apple_dev_signing`（`diagnose` / `repair`）
+- “公证 DMG 并 staple” → `apple_dev_release`（`notarize` + keychain profile）
+- “把 IPA 校验并上传到 TestFlight” → `apple_dev_release`（`validate` / `upload` + ASC API Key ID/Issuer）
 - “把构建出来的 App 装到模拟器并启动，给我最近 5 分钟 App 的日志” → `apple_dev_simulator`（install/launch）→ `apple_dev_logs`
 - “这个 App 为什么装不上？看下签名与 entitlements” → `apple_dev_signing`
 
@@ -132,7 +135,7 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
 
 ## 开发与测试
 
-一次覆盖全部工具的真实执行记录（含受签名限制的项）见 [`docs/HEALTH-CHECK.md`](docs/HEALTH-CHECK.md)。App 性能测试（XCTest metrics、基线、设备矩阵、nightly/趋势）见 [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)。
+一次覆盖全部工具的真实执行记录（含受签名限制的项）见 [`docs/HEALTH-CHECK.md`](docs/HEALTH-CHECK.md)。App 性能测试（XCTest metrics、基线、设备矩阵、nightly/趋势）见 [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)。CI 的 JSON/退出码/manifest 契约见 [`docs/CI.md`](docs/CI.md)。
 
 ```bash
 cd dsh-biucing-apple-dev
@@ -180,7 +183,8 @@ node --test
 
 ## 已知限制
 
-- 真机通过 `apple_dev_device`（`devicectl`）支持列表、详情、应用、进程、安装/卸载、启动/终止与截屏；安装/启动仍需要可用签名，插件不代签名，`apple_dev_signing` 只做只读诊断。
+- 真机通过 `apple_dev_device`（`devicectl`）支持列表、详情、应用、进程、安装/卸载、启动/终止与截屏；安装/启动仍需要可用签名。`apple_dev_signing diagnose` 只读检查，`repair` 用 Xcode 账号更新自动签名，不保存任何密码/证书；`notarize` 使用 keychain profile，`upload` 使用 ASC API Key ID/Issuer + 可选 `.p8` 路径。
+- `notarize` 只接受 `.zip`/`.dmg`/`.pkg` 等公证归档（`.app` 先 `ditto -c -k --keepParent` 打包）；`stapler` 对 `.app`/`.dmg`/`.pkg` 操作。`validate`/`upload` 不接收密码，CI 里把 Key ID/Issuer 放在 secrets、`.p8` 放 secret file。
 - 真机 `terminate` 需要 PID（先用 action=processes 或 launch 返回的 pid 获取）。
 - 崩溃符号化只处理 `.ips`（JSON）；旧式 `.crash` 文本报告只做内容读取，不走 `atos`。
 - 性能剖析依赖 Instruments 分析核心：通过插件工具（Host subprocess）在 workspace-write 下可用；若在 bash/terminal 里直接跑 `xctrace`，文件沙箱会阻止其临时目录，需要切到 Auto / Full access。

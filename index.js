@@ -24,6 +24,7 @@ import { createMcpTools } from './lib/tools-mcp.js'
 import { createRunTools } from './lib/tools-run.js'
 import { createXcresultTools } from './lib/tools-xcresult.js'
 import { createSimulatorScenarioTools } from './lib/tools-simulator-scenario.js'
+import { createPerformanceTools } from './lib/tools-performance.js'
 import { createXcodeMcp } from './lib/mcp.js'
 import { registerAppleDevRoutes } from './lib/ui.js'
 
@@ -76,6 +77,7 @@ export function apply(ctx, config) {
     createRunTools,
     createXcresultTools,
     createSimulatorScenarioTools,
+    createPerformanceTools,
     (scope, cfg, run) => createVisualTools(scope, cfg, run, mcp),
     createReleaseTools,
     createProfileTools,

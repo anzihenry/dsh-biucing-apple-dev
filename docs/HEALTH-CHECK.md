@@ -1,6 +1,6 @@
 # 插件全量体检（2026-11-21）
 
-> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`，共 17 个工具。
+> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`；0.10.0 新增 `apple_dev_performance_test`（XCTest 性能基线 gate），共 18 个工具。
 
 ## 0.9.0 / 0.9.1 增量验证（2026-12-03）
 
@@ -16,6 +16,20 @@
 | 真机 console/sysdiagnose/.ipa | 无已签名真机 App，使用 fake runner 契约测试 | ⚠️ 代码路径已测，真实设备待有签名 App 后补 smoke |
 
 视觉矩阵 capture 会自动设置并清理状态栏、设置并恢复 appearance；矩阵 key 含设备名/平台/OS/外观，不同设备不会互相覆盖。
+
+## 0.10.0 增量验证（2026-12-03）
+
+在 RunDemo 的 XCTest 里加入 `measure(metrics: [XCTClockMetric(), XCTMemoryMetric()])`，通过真实 `xcodebuild test` 生成 `.xcresult`，再由 `apple_dev_performance_test` 读取 metrics：
+
+| 链路 | 验证 | 结果 |
+| --- | --- | --- |
+| XCTest metrics 解析 | Clock Monotonic Time / Memory Peak Physical / Memory Physical | ✅ 5 samples，单位 s / kB，median/stddev 正确 |
+| 首次运行 | `update_baseline: true` | ✅ 写出 `PerfBaselines/RunDemo-Debug.json` |
+| 第二次运行 | 同一环境、同一用例 | ✅ gate pass；Clock 0.405ms vs baseline 0.399ms（+1.4%），Memory Peak 18.66MB vs 18.73MB（-0.35%） |
+| 回归路径 | 单元测试把 Clock 改为 +100% | ✅ gate regression，报告 delta/percent |
+| 重复 result bundle | 已存在的 `result_bundle_path` | ✅ 在启动 xcodebuild 前返回 `result-bundle-exists` |
+
+说明：真实 `xcodebuild test` 仍需要 pseudo-terminal，本次用 Host 契约的本地 runner 在 full access 下执行；插件 Host `subprocess` 路径此前已用 `apple_dev_test` 验证。
 
 ## 0.8.0 增量验证（2026-12-03）
 

@@ -168,6 +168,15 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `simulatorChildEnvironment`, `buildSwiftRunArgv`, `productDirectoryMatches`,
   `findBuiltApp`, `readBundleInfo`, `resolvePhysicalDevice`, `installOnDevice`,
   `launchOnDevice`, `readBoundedFile`, `waitFor`.
+- `lib/perf.js` (owned by the Lead): `summarizeSamples`,
+  `flattenPerformanceMetrics`, `buildPerformanceBaseline`,
+  `readPerformanceBaseline`, `writePerformanceBaseline`, `defaultAbsoluteFloor`,
+  `comparePerformance`. It owns the reviewable `PerfBaselines/*.json` contract
+  (schemaVersion 1, environment key, per-test/per-metric median/samples).
+- `lib/tools-performance.js` (owned by the Lead): `apple_dev_performance_test`;
+  it composes `executeTest()` with `include_metrics`, runs XCTest performance
+  only, and gates on the baseline. `xctrace` remains a separate investigation
+  tool (`apple_dev_performance_profile`).
 - `lib/xcresult.js` (owned by the Lead): `buildXcresultSummaryArgv`,
   `buildXcresultTestsArgv`, `buildXcresultMetricsArgv`,
   `buildXcresultAttachmentsArgv`, `buildCoverageArgv`, `parseXcresultSummary`,
@@ -191,6 +200,7 @@ One owner per file, so concurrent changes never collide:
 | Visual regression | `lib/visual.js`, `lib/tools-visual.js`, `test/visual.test.mjs` |
 | Release (archive/export/fastlane) | `lib/release.js`, `lib/tools-release.js`, `test/release.test.mjs` |
 | Performance profiling | `lib/profile.js`, `lib/tools-profile.js`, `test/profile.test.mjs` |
+| App performance tests | `lib/perf.js`, `lib/tools-performance.js`, `test/performance.test.mjs` |
 | Project inspection, build and test | `lib/project.js`, `lib/build.js`, `lib/test.js`, `lib/tools-project.js` |
 | Diagnostics: signing and logs | `lib/signing.js`, `lib/logs.js`, `lib/tools-diag.js` |
 | Run orchestration | `lib/run.js`, `lib/tools-run.js`, `test/run.test.mjs` |

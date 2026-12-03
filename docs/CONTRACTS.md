@@ -153,7 +153,13 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `listXcodes`, `parseSimulatorList`.
 - `lib/simulator.js` (owned by the Lead): `listSimulators`, `boot`, `shutdown`,
   `erase`, `openSimulator`, `installApp`, `launchApp`, `terminateApp`,
-  `screenshot`, `appContainer`, `resolveDevice`.
+  `screenshot`, `appContainer`, `resolveDevice`, `createSimulator`,
+  `deleteSimulator`, `cloneSimulator`, `renameSimulator`, `uninstallApp`,
+  `listApps`.
+- `lib/simulator-scenario.js` (owned by the Lead): `buildStatusBarArgv`,
+  `statusBar`, `getUiSetting`, `setUiSetting`, `openUrl`, `pushNotification`,
+  `privacy`, `location`, `addMedia`, `diagnose`, `resetKeychain`, and the privacy/
+  UI allowlists.
 - `lib/run.js` (owned by the Lead): `buildSimulatorLaunchArgv`,
   `simulatorChildEnvironment`, `buildSwiftRunArgv`, `productDirectoryMatches`,
   `findBuiltApp`, `readBundleInfo`, `resolvePhysicalDevice`, `installOnDevice`,
@@ -174,7 +180,7 @@ One owner per file, so concurrent changes never collide:
 
 | Area | Files |
 | --- | --- |
-| Plugin shell, environment and simulators | `index.js`, `lib/runner.js`, `lib/format.js`, `lib/env.js`, `lib/simulator.js`, `lib/tools-env.js`, `lib/ui.js`, `locale/*`, `icon.svg`, `README.md`, `package.json`, `cordis.patch.yml` |
+| Plugin shell, environment and simulators | `index.js`, `lib/runner.js`, `lib/format.js`, `lib/env.js`, `lib/simulator.js`, `lib/simulator-scenario.js`, `lib/tools-env.js`, `lib/tools-simulator-scenario.js`, `lib/ui.js`, `locale/*`, `icon.svg`, `README.md`, `package.json`, `cordis.patch.yml` |
 | Xcode MCP gateway | `lib/mcp.js`, `lib/tools-mcp.js`, `test/mcp.test.mjs` |
 | Physical devices | `lib/device.js`, `lib/tools-device.js`, `test/device.test.mjs` |
 | Crash symbolication | `lib/crash.js`, `test/crash.test.mjs` |

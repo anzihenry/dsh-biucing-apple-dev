@@ -13,6 +13,7 @@ import {
   compareRgb,
   encodeBmp,
   parseBmp,
+  visualKey,
   visualPaths,
 } from '../lib/visual.js'
 import { createVisualTools, formatVisualReport } from '../lib/tools-visual.js'
@@ -149,6 +150,70 @@ test('visual tool captures, approves, compares and lists baselines', { skip: !MA
     assert.equal(listed.entries[0].name, 'home')
     assert.ok(listed.entries[0].baseline)
     assert.ok(listed.entries[0].latest)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('visualKey adds device/OS/appearance only in matrix mode', () => {
+  assert.equal(visualKey('home', {}), 'home')
+  assert.equal(visualKey('home', { matrix: true }), 'home@auto')
+  assert.equal(
+    visualKey('home', {
+      matrix: true,
+      device: { name: 'iPhone 17', platform: 'iOS', osVersion: '27.2' },
+      appearance: 'dark',
+    }),
+    'home@iPhone-17-iOS-27.2-dark',
+  )
+})
+
+test('simulator matrix capture keys by device/appearance and restores state', { skip: !MAC }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'apple-dev-matrix-'))
+  try {
+    const devices = JSON.stringify({
+      devices: {
+        'com.apple.CoreSimulator.SimRuntime.iOS-27-2': [
+          { udid: 'UDID-1', name: 'iPhone 17', state: 'Booted', isAvailable: true },
+        ],
+      },
+    })
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+    const calls = []
+    const runner = async (argv) => {
+      calls.push(argv)
+      const command = argv.join(' ')
+      const base = { ok: true, command, argv, exitCode: 0, stdout: '', stderr: '', durationMs: 1 }
+      if (command === 'xcrun simctl list devices --json') return { ...base, stdout: devices }
+      if (command === 'xcrun simctl ui UDID-1 appearance') return { ...base, stdout: 'light\n' }
+      if (argv[0] === 'xcrun' && argv[2] === 'io' && argv[3] === 'UDID-1') {
+        await writeFile(argv[5], png)
+        return base
+      }
+      if (argv[0] === 'xcrun' && argv[1] === 'simctl') return base
+      return { ...base, ok: false, stderr: `unexpected ${command}` }
+    }
+    const config = resolveConfig({ visualDirectory: join(root, 'visual') })
+    const ctx = { get: (service) => (service === 'workingDirectory' ? { defaultDirectory: root } : undefined) }
+    const tool = createVisualTools(ctx, config, runner, undefined)[0]
+    const captured = await tool.execute({
+      action: 'capture',
+      source: 'simulator',
+      device: 'iPhone 17',
+      name: 'home',
+      matrix: true,
+      appearance: 'dark',
+      status_bar: true,
+    }, {})
+    assert.equal(captured.ok, true, captured.error)
+    assert.equal(captured.name, 'home@iPhone-17-iOS-27.2-dark')
+    assert.equal(captured.meta.appearance, 'dark')
+    assert.equal(captured.meta.statusBar, true)
+    assert.ok(await stat(captured.latest))
+    assert.ok(calls.some((argv) => argv.join(' ').includes('status_bar UDID-1 override')))
+    assert.ok(calls.some((argv) => argv.join(' ').includes('ui UDID-1 appearance dark')))
+    assert.ok(calls.some((argv) => argv.join(' ').includes('ui UDID-1 appearance light')))
+    assert.ok(calls.some((argv) => argv.join(' ').includes('status_bar UDID-1 clear')))
   } finally {
     await rm(root, { recursive: true, force: true })
   }

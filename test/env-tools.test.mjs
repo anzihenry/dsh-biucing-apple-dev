@@ -30,6 +30,13 @@ function fakeRunner() {
     if (joined === 'security find-identity -v -p codesigning') return { ...base, ok: true, stdout: '     0 valid identities found\n' }
     if (joined === 'xcrun simctl boot AAAAAAAA-0000-0000-0000-000000000001') return { ...base, ok: true, stdout: '' }
     if (joined === 'xcrun simctl bootstatus AAAAAAAA-0000-0000-0000-000000000001 -b') return { ...base, ok: true, stdout: 'booted\n' }
+    if (joined.startsWith('xcrun simctl create ')) return { ...base, ok: true, stdout: 'NEW-UDID\n' }
+    if (joined.startsWith('xcrun simctl delete ')) return { ...base, ok: true, stdout: '' }
+    if (joined.startsWith('xcrun simctl clone ')) return { ...base, ok: true, stdout: 'CLONE-UDID\n' }
+    if (joined.startsWith('xcrun simctl rename ')) return { ...base, ok: true, stdout: '' }
+    if (joined.startsWith('xcrun simctl uninstall ')) return { ...base, ok: true, stdout: '' }
+    if (joined.startsWith('xcrun simctl listapps ')) return { ...base, ok: true, stdout: '{ "com.demo.app" = { CFBundleDisplayName = Demo; CFBundleIdentifier = "com.demo.app"; CFBundleShortVersionString = 1.0; }; }' }
+    if (joined.startsWith('plutil -convert json -o - ')) return { ...base, ok: true, stdout: JSON.stringify({ 'com.demo.app': { CFBundleDisplayName: 'Demo', CFBundleIdentifier: 'com.demo.app', CFBundleShortVersionString: '1.0', IsDeveloperApp: 1 } }) }
     return { ...base, ok: false, exitCode: 1, stdout: '', stderr: `unexpected command: ${joined}` }
   }
 }
@@ -75,6 +82,9 @@ test('createEnvTools returns two valid plain tool definitions', () => {
   const simulator = tools.find((tool) => tool.name === 'apple_dev_simulator')
   assert.ok(simulator.parameters.properties.action.enum.includes('install'))
   assert.ok(simulator.parameters.properties.action.enum.includes('screenshot'))
+  assert.ok(simulator.parameters.properties.action.enum.includes('create'))
+  assert.ok(simulator.parameters.properties.name)
+  assert.ok(simulator.parameters.properties.device_type)
 })
 
 test('apple_dev_env returns the toolchain report through the runner', { skip: process.platform !== 'darwin' }, async () => {
@@ -114,4 +124,36 @@ test('apple_dev_simulator launch validates the bundle id as a result', { skip: p
   const launched = await simulator.execute({ action: 'launch', device: 'iPhone 17' }, { signal: new AbortController().signal })
   assert.equal(launched.ok, false)
   assert.match(launched.error, /bundle id/)
+})
+
+test('apple_dev_simulator lifecycle actions create, clone, rename, uninstall and list apps', { skip: process.platform !== 'darwin' }, async () => {
+  const tools = createEnvTools(fakeContext(), config, fakeRunner())
+  const simulator = tools.find((tool) => tool.name === 'apple_dev_simulator')
+  const signal = new AbortController().signal
+
+  const created = await simulator.execute({ action: 'create', name: 'New Phone', device_type: 'iPhone 17', runtime: 'iOS 27.2' }, { signal })
+  assert.equal(created.ok, true)
+  assert.equal(created.udid, 'NEW-UDID')
+
+  const refused = await simulator.execute({ action: 'delete', device: 'iPhone 17' }, { signal })
+  assert.equal(refused.ok, false)
+  assert.match(refused.error, /confirm/)
+  const deleted = await simulator.execute({ action: 'delete', device: 'iPhone 17', confirm: true }, { signal })
+  assert.equal(deleted.ok, true)
+
+  const cloned = await simulator.execute({ action: 'clone', device: 'iPhone 17', name: 'Copy' }, { signal })
+  assert.equal(cloned.ok, true)
+  assert.equal(cloned.udid, 'CLONE-UDID')
+  const renamed = await simulator.execute({ action: 'rename', device: 'iPhone 17', name: 'Renamed' }, { signal })
+  assert.equal(renamed.ok, true)
+  assert.equal(renamed.name, 'Renamed')
+
+  const uninstalled = await simulator.execute({ action: 'uninstall', device: 'iPhone 17', bundle_id: 'com.demo.app' }, { signal })
+  assert.equal(uninstalled.ok, true)
+
+  const listed = await simulator.execute({ action: 'listapps', device: 'iPhone 17' }, { signal })
+  assert.equal(listed.ok, true)
+  assert.equal(listed.count, 1)
+  assert.equal(listed.apps[0].bundleId, 'com.demo.app')
+  assert.equal(listed.apps[0].developer, true)
 })

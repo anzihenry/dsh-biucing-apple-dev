@@ -14,13 +14,14 @@
 | `apple_dev_test` | `xcodebuild test`（或 `swift test`）：`only_testing`/`skip_testing`、test plan、重试、并行、覆盖率；自动写 `.xcresult` 并从结果包读取权威计数、失败、附件与覆盖率。 |
 | `apple_dev_test_results` | 读取已有 `.xcresult`：测试摘要、失败信息、逐用例结果、XCTMetric、xccov 覆盖率与失败附件导出。 |
 | `apple_dev_run` | 一次完成 build → 定位产物 → 安装 → 启动 → 限时控制台：模拟器（stdout/stderr 或 oslog）、真机（devicectl）、macOS（open）、Swift package（swift run）。 |
-| `apple_dev_simulator` | 模拟器生命周期：list / boot / shutdown / erase / open，安装 `.app`、按 bundle id 启动/终止、截图、打印 app 容器路径。`boot` 不传 `device` 时自动选最新的可用 iPhone。 |
-| `apple_dev_device` | 真机（`devicectl`）：列出已配对设备、详情/已装应用/运行进程、安装/卸载、启动/终止、截屏。 |
+| `apple_dev_simulator` | 模拟器生命周期：list / create / delete / clone / rename / boot / shutdown / erase / open，安装/卸载 `.app`、`listapps`、按 bundle id 启动/终止、截图、打印 app 容器路径。`boot` 不传 `device` 时自动选最新的可用 iPhone。 |
+| `apple_dev_simulator_scenario` | 模拟器场景注入：openurl、push、privacy、status_bar、ui（外观/动态字体/对比度）、location、addmedia、diagnose、keychain reset。 |
+| `apple_dev_device` | 真机（`devicectl`）：列出已配对设备、详情/已装应用/运行进程、安装 `.app`/`.ipa`、卸载、启动/终止、截屏、限时 console、sysdiagnose。 |
 | `apple_dev_logs` | 模拟器日志：`show`（历史，按 process/subsystem/category/消息过滤，支持 info/debug 级别与原始 predicate）、`stream`（限时实时捕获并落盘）、最近的 `.ips` 崩溃报告，以及用 dSYM + `atos` 的崩溃符号化（`symbolicate`）。 |
 | `apple_dev_signing` | 签名身份、Provisioning Profile（解码后的元数据）、`codesign -dv`、entitlements、`codesign --verify` / `spctl` 评估。 |
 | `apple_dev_performance_profile` | 性能剖析（`xctrace`）：`templates`、`record`（host/模拟器/真机，attach/launch/all，时长上限 600s）、`toc`、`show`（call tree/summary/list，markdown/text）、`traces`。SIP 保护的 Apple 二进制不可 attach；分析核心被文件沙箱阻止时会明确提示。 |
 | `apple_dev_release` | 发布链路：`archive`（`xcodebuild archive`，输出 `.xcarchive` 与 dSYMs）、`export`（`-exportArchive` + 生成/自带 ExportOptions.plist，输出 IPA）、`lanes`（查找 Fastfile 并列出 lane）、`lane`（运行 fastlane lane，上传交给项目自己的 `beta`/`deliver` lane）。 |
-| `apple_dev_visual` | 截图基线与像素回归：`capture`（模拟器截图 / 现有 PNG / Xcode MCP Preview）、`approve`、`compare`（带容差的像素 diff + 红色标注 diff 图）、`list`。 |
+| `apple_dev_visual` | 截图基线与像素回归：`capture`（模拟器截图 / 现有 PNG / Xcode MCP Preview）、`approve`、`compare`（带容差的像素 diff + 红色标注 diff 图）、`list`。模拟器支持 `matrix: true` 按设备/系统/外观分基线、`devices` 批量采集，以及固定状态栏/外观的确定性截图。 |
 | `apple_dev_xcode_status` | Xcode 内置 MCP server 的连接状态：bridge、server 版本、工具数、打开的 workspace、是否待审批。 |
 | `apple_dev_xcode_tools` | Xcode MCP 工具的紧凑目录（名称、必填参数、是否改工程文件、一句话说明），支持 `query` 过滤。 |
 | `apple_dev_xcode_call` | 按名称调用任意 Xcode MCP 工具：构建、测试、Preview、模拟器点击/输入、控制台日志、LLDB、String Catalog 等。 |
@@ -143,7 +144,9 @@ node --test
 | `index.js` | Host 入口：注册工具与设置页路由 |
 | `lib/runner.js` | 子进程、配置、路径、会话目录 |
 | `lib/env.js` | 工具链发现与解析器 |
-| `lib/simulator.js` | `simctl` 生命周期操作 |
+| `lib/simulator.js` | `simctl` 生命周期操作（create/delete/clone/rename/boot/install/listapps…） |
+| `lib/simulator-scenario.js` | 场景注入 argv 与校验（status_bar/ui/privacy/push/location…） |
+| `lib/tools-simulator-scenario.js` | `apple_dev_simulator_scenario` 工具 |
 | `lib/device.js` | `devicectl` 真机命令与 JSON 解析 |
 | `lib/crash.js` | `.ips` 解析、dSYM 查找与 `atos` 符号化 |
 | `lib/tools-device.js` | `apple_dev_device` 工具 |
@@ -176,7 +179,9 @@ node --test
 - Xcode MCP 的首次审批必须在 Xcode 界面点一次；无头模式需要 `sudo xcrun mcp-server enable`（插件不做提权）。
 - MCP 工具依赖 Xcode 当前打开的 workspace/scheme/run destination，多工程并行时以 Xcode 的当前状态为准。
 - `apple_dev_logs` 的崩溃报告按“最新一份 + 路径”返回；需要逐帧符号化时用 `symbolicate`（或把报告和 dSYM 交给它）。
-- `apple_dev_run` 的控制台是**限时窗口**：`console=stdout` 读应用 stdout/stderr，`console=oslog` 流式读 Logger/os_log；窗口结束后应用继续运行。真机 `devicectl` 当前不附加 stdout，只返回 PID/启动结果。
+- `apple_dev_run` 的控制台是**限时窗口**：`console=stdout` 读应用 stdout/stderr，`console=oslog` 流式读 Logger/os_log；窗口结束后应用继续运行。真机可用 `apple_dev_device action=console` 限时附加 stdout，但 devicectl 会把信号转发给 App，窗口结束时 App 可能被终止。
+- `apple_dev_simulator_scenario` 的场景注入要求模拟器已 boot；`delete` 必须显式 `confirm: true`；`status_bar` 在视觉矩阵 capture 结束后自动 clear（不会恢复你原来的自定义值）。
+- 真机 `sysdiagnose` 可能生成很大的归档；`.ipa` 安装会解压 `Payload/*.app` 后交给 devicectl，签名/Provisioning 仍由项目决定。
 - `apple_dev_test` 默认写 `.xcresult` 并用 Xcode 16+ 的 `xcresulttool get test-results` 读取；更老的 Xcode 会退化为 stdout 解析并在 `notes` 里说明。覆盖率需要在测试时打开 `coverage: true`（`-enableCodeCoverage YES`）。`xcresulttool` 会往 `~/Library/Caches` 写 `TestReport`，插件通过 `xcresultHome`（`CFFIXED_USER_HOME`）把它重定向到工作区；如果 Host 仍是更严格的沙箱，工具会在 `notes`/`warnings` 里给出可读错误。
 - 在 workspace-write 沙箱里直接跑 `xcodebuild test` 可能因 Xcode 测试运行器需要 pseudo-terminal 而报 `Pseudo Terminal Setup Error`；插件的 Host `subprocess` 路径可正常执行（0.8 体检已验证），若用终端/脚本直接跑请切到 Auto/Full access。
 - 构建/测试日志解析覆盖常见 `xcodebuild` 与 `swift test` 输出（XCTest 与 Swift Testing 两种计数）；极端自定义 formatter 可能让部分错误行只出现在 `logPath` 中。

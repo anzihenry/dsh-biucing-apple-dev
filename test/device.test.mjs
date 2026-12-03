@@ -4,6 +4,9 @@
  * builders, and the tool's guard rails.
  */
 import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import {
   buildDeviceAppsArgv,
@@ -11,6 +14,7 @@ import {
   buildDeviceLaunchArgv,
   buildDeviceListArgv,
   buildDeviceScreenshotArgv,
+  buildDeviceSysdiagnoseArgv,
   buildDeviceTerminateArgv,
   filterApps,
   parseApps,
@@ -134,6 +138,14 @@ test('devicectl argv builders keep every value as one argument', () => {
     buildDeviceScreenshotArgv('SEL', '/tmp/a.png'),
     ['xcrun', 'devicectl', 'device', 'capture', 'screenshot', '--device', 'SEL', '--destination', '/tmp/a.png'],
   )
+  assert.deepEqual(
+    buildDeviceLaunchArgv('SEL', 'dev.dsh.demo', { console: true, jsonOutput: '/tmp/j.json' }),
+    ['xcrun', 'devicectl', 'device', 'process', 'launch', '--device', 'SEL', '--console', 'dev.dsh.demo', '--json-output', '/tmp/j.json', '--quiet'],
+  )
+  assert.deepEqual(
+    buildDeviceSysdiagnoseArgv('SEL', '/tmp/diag', { fullLogs: true, jsonOutput: '/tmp/j.json' }),
+    ['xcrun', 'devicectl', 'device', 'sysdiagnose', '--device', 'SEL', '--destination', '/tmp/diag', '--gather-full-logs', '--json-output', '/tmp/j.json', '--quiet'],
+  )
 })
 
 test('device tool lists physical devices and guards required arguments', async () => {
@@ -156,4 +168,80 @@ test('device tool lists physical devices and guards required arguments', async (
   const noApp = await tool.execute({ action: 'install' }, {})
   assert.equal(noApp.ok, false)
   assert.match(noApp.error, /app_path is required/)
+})
+
+test('device install extracts an .ipa Payload and installs the app', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'apple-dev-ipa-'))
+  t.after(async () => { await rm(root, { recursive: true, force: true }) })
+  const ipa = join(root, 'Demo.ipa')
+  await writeFile(ipa, 'not a real zip')
+  const runner = async (argv) => {
+    const command = argv.join(' ')
+    const base = { ok: true, argv, command, exitCode: 0, stdout: '', stderr: '', durationMs: 1 }
+    if (command === 'xcrun devicectl list devices --json-output - --quiet') return { ...base, stdout: JSON.stringify(LIST) }
+    if (argv[0] === 'unzip') {
+      const index = argv.indexOf('-d')
+      await writeFile(join(root, 'placeholder'), '')
+      const target = join(argv[index + 1], 'Payload', 'Demo.app')
+      await mkdir(target, { recursive: true })
+      return base
+    }
+    if (argv.includes('install') && argv.includes('app')) {
+      return { ...base, stdout: JSON.stringify({ info: { outcome: 'success' }, result: {} }) }
+    }
+    return { ...base, ok: false, stderr: `unexpected ${command}` }
+  }
+  const ctx = { get: (name) => (name === 'workingDirectory' ? { defaultDirectory: root, get: () => root } : undefined) }
+  const tool = createDeviceTools(ctx, {}, runner)[0]
+  const installed = await tool.execute({
+    action: 'install',
+    device: '00008140-001E38DA0EF3001C',
+    app_path: ipa,
+  }, {})
+  assert.equal(installed.ok, true, installed.error)
+  assert.equal(installed.ipaPath, ipa)
+  assert.match(installed.appPath, /Payload\/Demo\.app$/)
+})
+
+test('device console and sysdiagnose use file-based JSON and return observable results', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'apple-dev-device-'))
+  t.after(async () => { await rm(root, { recursive: true, force: true }) })
+  const calls = []
+  const runner = async (argv) => {
+    calls.push(argv)
+    const command = argv.join(' ')
+    const base = { ok: true, argv, command, exitCode: 0, stdout: '', stderr: '', durationMs: 1 }
+    if (command === 'xcrun devicectl list devices --json-output - --quiet') return { ...base, stdout: JSON.stringify(LIST) }
+    const jsonIndex = argv.indexOf('--json-output')
+    if (jsonIndex >= 0 && argv[jsonIndex + 1] !== '-') {
+      await writeFile(argv[jsonIndex + 1], JSON.stringify({ info: { outcome: 'success' }, result: { processIdentifier: 4242 } }))
+    }
+    if (argv.includes('--console')) return { ...base, stdout: 'hello from device\n' }
+    if (argv.includes('sysdiagnose')) return { ...base, stdout: 'diagnostics collected\n' }
+    return { ...base, ok: false, exitCode: 1, stderr: `unexpected ${command}` }
+  }
+  const ctx = { get: (name) => (name === 'workingDirectory' ? { defaultDirectory: root, get: () => root } : undefined) }
+  const tool = createDeviceTools(ctx, {}, runner)[0]
+
+  const consoleResult = await tool.execute({
+    action: 'console',
+    device: '00008140-001E38DA0EF3001C',
+    bundle_id: 'dev.dsh.demo',
+    duration_ms: 1000,
+  }, {})
+  assert.equal(consoleResult.ok, true, consoleResult.error)
+  assert.equal(consoleResult.pid, 4242)
+  assert.match(consoleResult.output, /hello from device/)
+  assert.ok(calls.some((argv) => argv.includes('--console')))
+
+  const destination = join(root, 'diag')
+  const diagnostics = await tool.execute({
+    action: 'sysdiagnose',
+    device: '00008140-001E38DA0EF3001C',
+    output_path: destination,
+    timeout_ms: 1000,
+  }, {})
+  assert.equal(diagnostics.ok, true, diagnostics.error)
+  assert.equal(diagnostics.path, destination)
+  assert.ok(calls.some((argv) => argv.includes('sysdiagnose')))
 })

@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { parseSimulatorList } from '../lib/env.js'
 import {
+  buildHostLogStreamArgv,
   buildLogPredicate,
   buildLogShowArgv,
   buildLogStreamArgv,
@@ -28,6 +29,7 @@ import {
   readCrashReport,
   showLogs,
   sortCrashReports,
+  streamHostLogs,
   streamLogs,
 } from '../lib/logs.js'
 import {
@@ -823,6 +825,41 @@ test('streamLogs treats the deadline as the stop condition and keeps output', as
   assert.equal(calls[0].options.timeoutMs, 10000)
   assert.ok(calls[0].argv.includes('--level'))
   assert.ok(calls[0].argv.includes('--predicate'))
+})
+
+test('streamHostLogs targets the Mac unified log and parses ndjson', async () => {
+  assert.deepEqual(buildHostLogStreamArgv({ processName: 'Demo' }), [
+    'log', 'stream', '--style', 'ndjson', '--level', 'debug', '--predicate', 'process == "Demo"',
+  ])
+  assert.deepEqual(buildHostLogStreamArgv({ processName: 'Demo', excludeAppleSubsystems: true }), [
+    'log', 'stream', '--style', 'ndjson', '--level', 'debug', '--predicate', 'process == "Demo" AND NOT (subsystem BEGINSWITH "com.apple.")',
+  ])
+  const calls = []
+  const runner = async (argv, options = {}) => {
+    calls.push({ argv, options })
+    return {
+      ok: false,
+      command: argv.join(' '),
+      argv,
+      cwd: options.cwd,
+      exitCode: null,
+      signal: 'SIGTERM',
+      timedOut: true,
+      cancelled: false,
+      stdout: JSON.stringify({ timestamp: '2026-12-06 10:00:00.000000+0800', processImagePath: '/Applications/Demo.app/Demo', subsystem: 'com.demo', category: 'life', eventMessage: 'HOST_TICK' }) + '\n',
+      stderr: '',
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      durationMs: 1000,
+    }
+  }
+  const result = await streamHostLogs(runner, { processName: 'Demo', durationMs: 1000 })
+  assert.equal(result.ok, true)
+  assert.equal(result.stoppedByDuration, true)
+  assert.match(result.output, /HOST_TICK/)
+  assert.equal(calls[0].argv[0], 'log')
+  assert.ok(calls[0].argv.includes('--predicate'))
+  assert.equal(calls[0].options.timeoutMs, 6000)
 })
 
 test('crashReportDirectories builds the simulator and host report paths', () => {

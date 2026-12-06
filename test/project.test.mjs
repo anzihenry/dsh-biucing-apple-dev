@@ -442,6 +442,7 @@ test('normalizePlatform maps simulator, device and macOS names', () => {
   assert.deepEqual(normalizePlatform('iphonesimulator'), { kind: 'simulator', family: 'iOS', label: 'iOS Simulator' })
   assert.deepEqual(normalizePlatform('tvos'), { kind: 'simulator', family: 'tvOS', label: 'tvOS Simulator' })
   assert.deepEqual(normalizePlatform('macOS'), { kind: 'macos', family: 'macOS', label: 'macOS' })
+  assert.deepEqual(normalizePlatform('mac catalyst'), { kind: 'macos', family: 'macOS', label: 'macOS (Mac Catalyst)', variant: 'Mac Catalyst' })
   assert.deepEqual(normalizePlatform('iphoneos'), { kind: 'device', family: 'iOS', label: 'iOS' })
   assert.equal(normalizePlatform('linux'), undefined)
   assert.equal(normalizePlatform(''), undefined)
@@ -458,6 +459,8 @@ test('buildDestination passes an explicit destination through untouched', () => 
 test('buildDestination resolves platform-only inputs', () => {
   assert.equal(buildDestination(DEVICES, { platform: 'ios' }).destination, 'generic/platform=iOS Simulator')
   assert.equal(buildDestination(DEVICES, { platform: 'macos' }).destination, 'platform=macOS')
+  assert.equal(buildDestination(DEVICES, { platform: 'mac catalyst' }).destination, 'platform=macOS,variant=Mac Catalyst')
+  assert.equal(buildDestination(DEVICES, { platform: 'maccatalyst' }).destination, 'platform=macOS,variant=Mac Catalyst')
   assert.equal(buildDestination(DEVICES, { platform: 'iphoneos' }).destination, 'generic/platform=iOS')
   const unknown = buildDestination(DEVICES, { platform: 'linux' })
   assert.equal(unknown.ok, false)

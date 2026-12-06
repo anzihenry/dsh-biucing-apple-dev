@@ -152,8 +152,8 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `buildInstrumentsArgv`, `buildRecordArgv`, `buildTocArgv`, `buildShowArgv`,
   `parseTemplates`, `parseTocMarkdown`, `countInstruments`, `listTraces`,
   `normalizeTimeLimit`.
-- `lib/env.js` (owned by the Lead): `readToolchain`, parsing helpers,
-  `listXcodes`, `parseSimulatorList`.
+- `lib/env.js` (owned by the Lead): `readToolchain`, `readXcodeVersion`,
+  parsing helpers, `listXcodes`, `parseSimulatorList`.
 - `lib/simulator.js` (owned by the Lead): `listSimulators`, `boot`, `shutdown`,
   `erase`, `openSimulator`, `installApp`, `launchApp`, `terminateApp`,
   `screenshot`, `appContainer`, `resolveDevice`, `createSimulator`,
@@ -163,14 +163,22 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `statusBar`, `getUiSetting`, `setUiSetting`, `openUrl`, `pushNotification`,
   `privacy`, `location`, `addMedia`, `recordVideo`, `diagnose`, `resetKeychain`,
   `buildRecordVideoArgv`, `RECORD_VIDEO_SCRIPT`, and the privacy/UI allowlists.
-  `recordVideo` is the one wrapped command: a fixed `/bin/sh -c` script sends
-  SIGINT to `simctl io recordVideo` after N seconds (the runner's own cancel is
-  SIGTERM, which would leave an unfinalized .mov). The command and every value
-  are positional arguments; the script contains no interpolation.
+  `recordVideo` and macOS stdout capture are the two wrapped commands. The
+  `recordVideo` script sends SIGINT to `simctl io recordVideo` after N seconds
+  (the runner's own cancel is SIGTERM, which would leave an unfinalized .mov);
+  `MACOS_CAPTURE_SCRIPT` launches the bundle executable with `nohup`, redirects
+  stdout/stderr to files and records the PID. Both are fixed scripts and every
+  value is a positional argument; the scripts contain no interpolation.
+- `lib/logs.js` (owned by the Lead): `buildLogShowArgv`, `buildLogStreamArgv`,
+  `buildHostLogStreamArgv`, `streamLogs`, `streamHostLogs`, `formatStreamOutput`,
+  crash-report discovery/read helpers.
 - `lib/run.js` (owned by the Lead): `buildSimulatorLaunchArgv`,
+  `buildMacosCaptureArgv`, `MACOS_CAPTURE_SCRIPT`, `buildMacosLaunchArgv`,
   `simulatorChildEnvironment`, `buildSwiftRunArgv`, `productDirectoryMatches`,
   `findBuiltApp`, `readBundleInfo`, `resolvePhysicalDevice`, `installOnDevice`,
-  `launchOnDevice`, `readBoundedFile`, `waitFor`.
+  `launchOnDevice`, `launchOnDeviceConsole`, `readBoundedFile`, `waitFor`.
+  `readBundleInfo` tries the bundle-root Info.plist first and falls back to
+  `Contents/Info.plist` for macOS apps.
 - `lib/perf.js` (owned by the Lead): `summarizeSamples`,
   `flattenPerformanceMetrics`, `buildPerformanceBaseline`,
   `readPerformanceBaseline`, `writePerformanceBaseline`, `defaultAbsoluteFloor`,

@@ -81,7 +81,17 @@ test('notarize/staple/altool argv keep credentials and paths separate', () => {
     buildAltoolArgv({ action: 'upload', artifactPath: '/out/App.ipa', apiKey: 'KEYID', apiIssuer: 'ISSUER', p8FilePath: '/keys/AuthKey.p8' }),
     ['xcrun', 'altool', '--upload-app', '-f', '/out/App.ipa', '--api-key', 'KEYID', '--api-issuer', 'ISSUER', '--p8-file-path', '/keys/AuthKey.p8'],
   )
+  assert.deepEqual(
+    buildNotarizeArgv({ artifactPath: '/out/App.app', apiKey: 'KEYID', apiIssuer: 'ISSUER', p8FilePath: '/keys/AuthKey.p8', wait: false }),
+    ['xcrun', 'notarytool', 'submit', '/out/App.app', '--key', '/keys/AuthKey.p8', '--key-id', 'KEYID', '--issuer', 'ISSUER', '--output-format', 'json'],
+  )
+  assert.deepEqual(
+    buildNotarizeArgv({ artifactPath: '/out/App.zip', apiKey: 'KEYID', p8FilePath: '/keys/AuthKey.p8', wait: false }),
+    ['xcrun', 'notarytool', 'submit', '/out/App.zip', '--key', '/keys/AuthKey.p8', '--key-id', 'KEYID', '--output-format', 'json'],
+  )
   assert.throws(() => buildNotarizeArgv({ artifactPath: '/x' }), /keychain_profile/)
+  assert.throws(() => buildNotarizeArgv({ artifactPath: '/x', keychainProfile: 'p', apiKey: 'k' }), /not both/)
+  assert.throws(() => buildNotarizeArgv({ artifactPath: '/x', apiKey: 'k', apiIssuer: 'i' }), /p8_file_path/)
   assert.throws(() => buildAltoolArgv({ action: 'validate', artifactPath: '/x' }), /api_key/)
 })
 
@@ -188,6 +198,7 @@ test('release tool notarizes, staples and validates/uploads with API-key auth', 
     assert.equal(notarized.ok, true, notarized.error)
     assert.equal(notarized.submissionId, 'sub-1')
     assert.equal(notarized.status, 'Accepted')
+    assert.equal(notarized.staple.skipped, true)
     assert.match(formatReleaseReport(notarized), /ACCEPTED/)
 
     const stapled = await tool.execute({ action: 'staple', artifact_path: artifact }, {})
@@ -201,6 +212,61 @@ test('release tool notarizes, staples and validates/uploads with API-key auth', 
     assert.ok(altoolCall.includes('--api-key'))
     assert.ok(altoolCall.includes('KEYID'))
     assert.ok(altoolCall.includes('--api-issuer'))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('release tool notarizes a .app by zipping it and can use API key auth', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'apple-dev-notarize-app-'))
+  try {
+    const appPath = join(root, 'Demo.app')
+    await mkdir(appPath, { recursive: true })
+    await writeFile(join(appPath, 'Info.plist'), 'plist')
+    const p8Path = join(root, 'AuthKey.p8')
+    await writeFile(p8Path, 'key')
+    const calls = []
+    const runner = async (argv) => {
+      calls.push(argv)
+      if (argv[0] === 'ditto') {
+        await writeFile(argv[argv.length - 1], 'zip-bytes')
+        return ok('')
+      }
+      if (argv.includes('notarytool')) return ok(JSON.stringify({ id: 'sub-app', status: 'Accepted' }))
+      if (argv.includes('stapler')) return ok('The staple action worked!')
+      return ok('')
+    }
+    const ctx = { get: (service) => (service === 'workingDirectory' ? { defaultDirectory: root } : undefined) }
+    const tool = createReleaseTools(ctx, resolveConfig({ logDirectory: join(root, 'logs') }), runner)[0]
+    const result = await tool.execute({
+      action: 'notarize',
+      artifact_path: appPath,
+      api_key: 'KEYID',
+      api_issuer: 'ISSUER',
+      p8_file_path: p8Path,
+    }, {})
+    assert.equal(result.ok, true, result.error)
+    assert.match(result.notarizationArtifact, /Demo-.*\.zip$/)
+    assert.equal(result.staple.ok, true)
+    assert.equal(result.staple.skipped, undefined)
+
+    const ditto = calls.find((argv) => argv[0] === 'ditto')
+    assert.deepEqual(ditto.slice(0, 4), ['ditto', '-c', '-k', '--keepParent'])
+    assert.equal(ditto[4], appPath)
+    assert.equal(ditto[5], result.notarizationArtifact)
+
+    const notary = calls.find((argv) => argv.includes('notarytool'))
+    assert.equal(notary[3], result.notarizationArtifact)
+    assert.ok(notary.includes('--key'))
+    assert.ok(notary.includes(p8Path))
+    assert.ok(notary.includes('--key-id'))
+    assert.ok(notary.includes('KEYID'))
+    assert.ok(notary.includes('--issuer'))
+    assert.ok(notary.includes('ISSUER'))
+
+    const staple = calls.find((argv) => argv.includes('stapler'))
+    assert.equal(staple[staple.length - 1], appPath)
+    assert.match(formatReleaseReport(result), /Submitted archive/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

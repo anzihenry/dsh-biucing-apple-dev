@@ -122,7 +122,7 @@ Each run appends one JSONL record per environment to `.apple-dev/perf-history/<e
 
 ## 6. Environment policy
 
-Baselines are keyed by scheme, configuration, device, OS and platform. A different device or Xcode version marks the baseline as environment-mismatch. Keep one baseline per environment; `strict_environment: true` turns the warning into a gate. Do not compare a simulator baseline with a physical-device baseline.
+Baselines are keyed by scheme, configuration, device, OS, platform, Xcode version and host architecture. A different device, Xcode version or architecture marks the baseline as environment-mismatch. Keep one baseline per environment; `strict_environment: true` turns the warning into a gate. Do not compare a simulator baseline with a physical-device baseline.
 
 ## 7. Common failures
 

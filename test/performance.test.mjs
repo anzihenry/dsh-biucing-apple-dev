@@ -113,6 +113,15 @@ test('baseline build/read/write round-trips and compares regressions', async (t)
 
   const mismatch = comparePerformance(rows, baseline, { environment: { scheme: 'Demo', configuration: 'Release', device: 'iPad', os: '27.2' } })
   assert.ok(mismatch.environmentMismatch.includes('device'))
+
+  const toolchainBaseline = buildPerformanceBaseline(rows, {
+    scheme: 'Demo', configuration: 'Release', device: 'iPhone 17', os: '27.2', xcode: '27.2 (27B52)', arch: 'arm64',
+  })
+  const toolchainMismatch = comparePerformance(rows, toolchainBaseline, {
+    environment: { scheme: 'Demo', configuration: 'Release', device: 'iPhone 17', os: '27.2', xcode: '28.0 (28A1)', arch: 'x86_64' },
+  })
+  assert.ok(toolchainMismatch.environmentMismatch.includes('xcode'))
+  assert.ok(toolchainMismatch.environmentMismatch.includes('arch'))
 })
 
 function fakeRunner(state) {
@@ -121,6 +130,7 @@ function fakeRunner(state) {
     calls.push({ argv, options })
     const command = argv.join(' ')
     const base = { ok: true, command, argv, cwd: options.cwd, exitCode: 0, signal: null, timedOut: false, cancelled: false, stdout: '', stderr: '', durationMs: 1 }
+    if (command === 'xcodebuild -version') return { ...base, stdout: 'Xcode 27.2\nBuild version 27B52\n' }
     if (command.includes('-list')) return { ...base, stdout: JSON.stringify({ project: { name: 'Demo', schemes: ['Demo'], configurations: ['Debug', 'Release'], targets: ['Demo'] } }) }
     if (command === 'xcrun simctl list devices --json') return { ...base, stdout: JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-27-2': [{ udid: 'UDID-1', name: 'iPhone 17', state: 'Booted', isAvailable: true }, { udid: 'UDID-2', name: 'iPad Pro', state: 'Booted', isAvailable: true }] } }) }
     if (argv[0] === 'xcodebuild' && argv.includes('test')) {
@@ -238,6 +248,8 @@ test('apple_dev_performance_test creates a baseline, then gates a regression', a
   const first = await tool.execute(request, {})
   assert.equal(first.ok, true, first.error)
   assert.equal(first.gate, 'no-baseline')
+  assert.equal(first.environment.xcode, '27.2 (27B52)')
+  assert.equal(first.environment.arch, process.arch)
   assert.equal(first.metrics[0].status, 'new')
   assert.equal(first.baseline.exists, false)
   assert.match(formatPerformanceReport(first), /Metrics \(2\)/)

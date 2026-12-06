@@ -114,7 +114,7 @@ The runner needs Xcode and a booted simulator; pin the Xcode version and the sim
 The standalone CLI currently exposes the performance gate. Release remains a tool contract:
 
 - `apple_dev_release action=archive|export`: `allow_provisioning_updates` and `allow_device_registration` are opt-in; credentials stay in the project/Xcode account.
-- `apple_dev_release action=notarize`: `keychain_profile` names a `xcrun notarytool store-credentials` profile; no password is accepted.
+- `apple_dev_release action=notarize`: use `keychain_profile` (a `xcrun notarytool store-credentials` profile) or `api_key` + `p8_file_path` (+ `api_issuer` for a Team API key) for App Store Connect API key auth. A `.app` is zipped automatically; no password is accepted.
 - `apple_dev_release action=validate|upload`: `api_key` is the Key ID, `api_issuer` the Issuer ID, and `p8_file_path` is optional. Put the Key ID/Issuer in CI secrets and the `.p8` in a secret file; never echo it.
 - `apple_dev_signing action=diagnose`: cross-checks app bundle/team/entitlements/embedded profile/device.
 - `apple_dev_signing action=repair`: runs `xcodebuild build -allowProvisioningUpdates` (and optionally device registration). Use `dry_run: true` in CI to inspect flags without changing signing assets.
@@ -124,5 +124,5 @@ All release tool results carry `ok`, `error` and artifact paths; a CI wrapper ca
 ## Security rules
 
 - No passwords, Apple ID passwords, or API private key contents in plugin config, prompts, logs, or manifest.
-- Use keychain profiles for notarytool and API Key ID/Issuer + `.p8` path for altool.
+- Use keychain profiles or API Key ID/Issuer + `.p8` path for notarytool, and API Key ID/Issuer + `.p8` path for altool.
 - Baselines are committed; history is an artifact.

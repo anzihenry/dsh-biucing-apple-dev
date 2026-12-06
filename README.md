@@ -13,7 +13,7 @@
 | `apple_dev_build` | `xcodebuild build`（或 `swift build`）：scheme、configuration、destination、DerivedData、额外参数；解析 `BUILD SUCCEEDED/FAILED`、错误行与警告数，完整日志落盘。 |
 | `apple_dev_test` | `xcodebuild test`（或 `swift test`）：`only_testing`/`skip_testing`、test plan、重试、并行、覆盖率；自动写 `.xcresult` 并从结果包读取权威计数、失败、附件与覆盖率。 |
 | `apple_dev_test_results` | 读取已有 `.xcresult`：测试摘要、失败信息、逐用例结果、XCTMetric、xccov 覆盖率与失败附件导出。 |
-| `apple_dev_run` | 一次完成 build → 定位产物 → 安装 → 启动 → 限时控制台：模拟器（stdout/stderr 或 oslog）、真机（devicectl）、macOS（open）、Swift package（swift run）。 |
+| `apple_dev_run` | 一次完成 build → 定位产物 → 安装 → 启动 → 限时控制台：模拟器（stdout/stderr 或 oslog）、真机（`devicectl --console`）、macOS（stdout 直接启动 bundle executable 捕获；oslog 走 open + 宿主 `log stream`；支持 args/env）、Swift package（swift run）。 |
 | `apple_dev_simulator` | 模拟器生命周期：list / create / delete / clone / rename / boot / shutdown / erase / open，安装/卸载 `.app`、`listapps`、按 bundle id 启动/终止、截图、打印 app 容器路径。`boot` 不传 `device` 时自动选最新的可用 iPhone。 |
 | `apple_dev_simulator_scenario` | 模拟器场景注入：openurl、push、privacy、status_bar、ui（外观/动态字体/对比度）、location、addmedia、record_video（限时 .mov，SIGINT finalize）、diagnose、keychain reset。 |
 | `apple_dev_device` | 真机（`devicectl`）：列出已配对设备、详情/已装应用/运行进程、安装 `.app`/`.ipa`、卸载、启动/终止、截屏、限时 console、sysdiagnose。 |
@@ -22,7 +22,7 @@
 | `apple_dev_performance_profile` | 性能剖析（`xctrace`）：`templates`、`record`（host/模拟器/真机，attach/launch/all，时长上限 600s）、`toc`、`show`（call tree/summary/list，markdown/text）、`traces`。SIP 保护的 Apple 二进制不可 attach；分析核心被文件沙箱阻止时会明确提示。 |
 | `apple_dev_performance_test` | XCTest 性能测试：跑 `measure(metrics:)`、读 `.xcresult` 的 XCTMetric、与 App 仓库的 `PerfBaselines/*.json` 比 median，按百分比+绝对下限 gate；支持 `devices` 设备矩阵、`update_baseline` 和 JSONL 历史。`xctrace` 用于回归定位。 |
 | `apple_dev_performance_trend` | 读 `.apple-dev/perf-history` 的 JSONL，按环境/测试/metric 输出最新趋势（latest/previous/min/max/delta）。 |
-| `apple_dev_release` | 发布链路：`archive`（可选 `-allowProvisioningUpdates` / 设备注册）、`export`（ExportOptions 支持 `provisioning_profiles`、版本号管理、signingCertificate、iCloud 环境）、`notarize`（notarytool keychain profile + staple）、`staple`、`validate`/`upload`（altool API Key ID/Issuer，不接收密码）、`lanes`/`lane`（fastlane 上传 lane）。 |
+| `apple_dev_release` | 发布链路：`archive`（可选 `-allowProvisioningUpdates` / 设备注册）、`export`（ExportOptions 支持 `provisioning_profiles`、版本号管理、signingCertificate、iCloud 环境）、`notarize`（notarytool keychain profile 或 ASC API Key；`.app` 自动打包，支持时 staple）、`staple`、`validate`/`upload`（altool API Key ID/Issuer，不接收密码）、`lanes`/`lane`（fastlane 上传 lane）。 |
 | `apple_dev_visual` | 截图基线与像素回归：`capture`（模拟器截图 / 现有 PNG / Xcode MCP Preview）、`approve`、`compare`（带容差的像素 diff + 红色标注 diff 图）、`list`。模拟器支持 `matrix: true` 按设备/系统/外观分基线、`devices` 批量采集，以及固定状态栏/外观的确定性截图。 |
 | `apple_dev_xcode_status` | Xcode 内置 MCP server 的连接状态：bridge、server 版本、工具数、打开的 workspace、是否待审批。 |
 | `apple_dev_xcode_tools` | Xcode MCP 工具的紧凑目录（名称、必填参数、是否改工程文件、一句话说明），支持 `query` 过滤。 |
@@ -118,7 +118,7 @@ plugin_manager(action: "install_bundle", target: "/Users/xiejinheng/Coding/dsh-b
 - “在 iPhone/iPad 矩阵上跑同一组性能用例” → `apple_dev_performance_test`（`devices`）
 - “看最近 14 天的启动耗时趋势” → `apple_dev_performance_trend`（`history_path` + `limit`）
 - “这个签名到底哪里不对/能不能让 Xcode 修一下” → `apple_dev_signing`（`diagnose` / `repair`）
-- “公证 DMG 并 staple” → `apple_dev_release`（`notarize` + keychain profile）
+- “公证 DMG 或 .app 并 staple” → `apple_dev_release`（`notarize` + keychain profile 或 ASC API Key）
 - “把 IPA 校验并上传到 TestFlight” → `apple_dev_release`（`validate` / `upload` + ASC API Key ID/Issuer）
 - “把构建出来的 App 装到模拟器并启动，给我最近 5 分钟 App 的日志” → `apple_dev_simulator`（install/launch）→ `apple_dev_logs`
 - “这个 App 为什么装不上？看下签名与 entitlements” → `apple_dev_signing`
@@ -183,8 +183,8 @@ node --test
 
 ## 已知限制
 
-- 真机通过 `apple_dev_device`（`devicectl`）支持列表、详情、应用、进程、安装/卸载、启动/终止与截屏；安装/启动仍需要可用签名。`apple_dev_signing diagnose` 只读检查，`repair` 用 Xcode 账号更新自动签名，不保存任何密码/证书；`notarize` 使用 keychain profile，`upload` 使用 ASC API Key ID/Issuer + 可选 `.p8` 路径。
-- `notarize` 只接受 `.zip`/`.dmg`/`.pkg` 等公证归档（`.app` 先 `ditto -c -k --keepParent` 打包）；`stapler` 对 `.app`/`.dmg`/`.pkg` 操作。`validate`/`upload` 不接收密码，CI 里把 Key ID/Issuer 放在 secrets、`.p8` 放 secret file。
+- 真机通过 `apple_dev_device`（`devicectl`）支持列表、详情、应用、进程、安装/卸载、启动/终止与截屏；安装/启动仍需要可用签名。`apple_dev_signing diagnose` 只读检查，`repair` 用 Xcode 账号更新自动签名，不保存任何密码/证书；`notarize` 支持 keychain profile 或 ASC API Key（Key ID/Issuer + `.p8`），`upload` 使用 ASC API Key ID/Issuer + 可选 `.p8` 路径。
+- `notarize` 接受 `.app`/`.zip`/`.dmg`/`.pkg`；`.app` 会自动用 `ditto -c -k --keepParent` 打包再提交，并在接受后对原始 `.app` 执行 staple。`.zip` 不能 staple，工具会明确提示解压后 staple `.app`。`validate`/`upload` 不接收密码，CI 里把 Key ID/Issuer 放在 secrets、`.p8` 放 secret file。
 - 真机 `terminate` 需要 PID（先用 action=processes 或 launch 返回的 pid 获取）。
 - 崩溃符号化只处理 `.ips`（JSON）；旧式 `.crash` 文本报告只做内容读取，不走 `atos`。
 - 性能剖析依赖 Instruments 分析核心：通过插件工具（Host subprocess）在 workspace-write 下可用；若在 bash/terminal 里直接跑 `xctrace`，文件沙箱会阻止其临时目录，需要切到 Auto / Full access。
@@ -192,11 +192,11 @@ node --test
 - Xcode MCP 的首次审批必须在 Xcode 界面点一次；无头模式需要 `sudo xcrun mcp-server enable`（插件不做提权）。
 - MCP 工具依赖 Xcode 当前打开的 workspace/scheme/run destination，多工程并行时以 Xcode 的当前状态为准。
 - `apple_dev_logs` 的崩溃报告按“最新一份 + 路径”返回；需要逐帧符号化时用 `symbolicate`（或把报告和 dSYM 交给它）。
-- `apple_dev_run` 的控制台是**限时窗口**：`console=stdout` 读应用 stdout/stderr，`console=oslog` 流式读 Logger/os_log；窗口结束后应用继续运行。真机可用 `apple_dev_device action=console` 限时附加 stdout，但 devicectl 会把信号转发给 App，窗口结束时 App 可能被终止。
+- `apple_dev_run` 的控制台是**限时窗口**：模拟器 `console=stdout` 读 stdout/stderr、`console=oslog` 流式读 Logger/os_log；macOS 的 `stdout` 模式直接启动 `.app/Contents/MacOS/<exe>` 并用文件捕获（当前 macOS 的 `open --stdout` 不可靠，且会跳过 LaunchServices 激活），`oslog` 用 `open` 启动后走宿主 `log stream`（bash/terminal 直接跑 `log` 会报 "Cannot run while sandboxed"，需走 Host subprocess；该路径已实测可用）；真机用 `devicectl --console`。窗口结束后应用继续运行（真机可能被 devicectl 终止）。
 - `apple_dev_simulator_scenario` 的场景注入要求模拟器已 boot；`delete` 必须显式 `confirm: true`；`status_bar` 在视觉矩阵 capture 结束后自动 clear（不会恢复你原来的自定义值）。`record_video` 用固定 `/bin/sh` 包装器在时长到达后发 SIGINT（simctl 只有 SIGINT 会 finalize 视频），设备/路径都以独立 positional 参数传入，脚本本身不含插值。
 - 真机 `sysdiagnose` 可能生成很大的归档；`.ipa` 安装会解压 `Payload/*.app` 后交给 devicectl，签名/Provisioning 仍由项目决定。
 - `apple_dev_test` 默认写 `.xcresult` 并用 Xcode 16+ 的 `xcresulttool get test-results` 读取；更老的 Xcode 会退化为 stdout 解析并在 `notes` 里说明。覆盖率需要在测试时打开 `coverage: true`（`-enableCodeCoverage YES`）。`xcresulttool` 会往 `~/Library/Caches` 写 `TestReport`，插件通过 `xcresultHome`（`CFFIXED_USER_HOME`）把它重定向到工作区；如果 Host 仍是更严格的沙箱，工具会在 `notes`/`warnings` 里给出可读错误。
-- `apple_dev_performance_test` 使用 XCTest `measure(metrics:)` 的 samples，不是 `xctrace`；默认 `Release`、`-enableCodeCoverage NO`、关闭并行。基线默认写到 App 仓库的 `PerfBaselines/<scheme>-<device>-<os>-<configuration>.json`，首次用 `update_baseline: true` 生成，之后 review 再提交。设备/OS/Xcode 变化会标记 environment mismatch，按 `strict_environment` 决定是否阻塞。
+- `apple_dev_performance_test` 使用 XCTest `measure(metrics:)` 的 samples，不是 `xctrace`；默认 `Release`、`-enableCodeCoverage NO`、关闭并行。基线默认写到 App 仓库的 `PerfBaselines/<scheme>-<device>-<os>-<configuration>.json`，首次用 `update_baseline: true` 生成，之后 review 再提交。设备/OS/Xcode/架构变化会标记 environment mismatch，按 `strict_environment` 决定是否阻塞。
 - 如果性能用例在 unit test 里用 `@testable import`，Release 默认关闭 testability；此时使用带 `ENABLE_TESTABILITY=YES` 的 Profile 配置，或把启动/滚动等用例放到 UI Test target（`configuration` 不要用 Debug，否则测到的是调试构建）。
 - `devices` 矩阵按设备顺序执行，每个环境独立 baseline/result bundle；`baseline_path` 和 `result_bundle_path` 不能与多设备矩阵同时使用。矩阵目前面向模拟器；真机需要签名和显式 destination。
 - `apple_dev_performance_test` 每次成功运行会往 `.apple-dev/perf-history/<env>.jsonl` 追加一条记录（默认），用 `apple_dev_performance_trend` 读取；历史是 artifact，不代替 App 仓库里的 `PerfBaselines/*.json`。

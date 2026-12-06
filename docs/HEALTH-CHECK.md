@@ -2,6 +2,24 @@
 
 > 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`；0.10.0 新增 `apple_dev_performance_test`（XCTest 性能基线 gate）；0.11.0 增加设备矩阵、JSONL 历史和 `apple_dev_performance_trend`；1.0.0 增加签名 diagnose/repair、公证/stapling、ASC validate/upload 和 CI 契约，共 19 个工具。
 
+## macOS console 端到端验证（2026-12-06）
+
+用 XcodeGen 生成一个最小 macOS App `MacConsoleProbe`（`.apple-dev/verify/MacConsoleProbe`），真实 `xcodebuild` 构建后，先通过本地 runner、再通过 HMR 重载后的 Agent 工具（Host subprocess）执行：
+
+| 执行路径 | 模式 | 真实证据 | 结果 |
+| --- | --- | --- | --- |
+| 本地 runner | `console=stdout` | App 写 stdout/stderr + heartbeat；PID 42035；`console.output` 含 `MAC_CONSOLE_PROBE_STDOUT`、`..._STDERR`、`..._TICK` | ✅ |
+| 本地 runner | `console=oslog` | `open` 启动后宿主 `log stream` 捕获 4s；输出含 `..._OSLOG_START` 与多次 `..._TICK` | ✅（Terminal 非沙箱） |
+| Agent 工具（Host subprocess） | `console=stdout` | full build 1.5s；PID 51384；输出含 stdout/stderr/TICK 标记 | ✅ |
+| Agent 工具（Host subprocess） | `console=oslog` | full build 1.2s；输出含 `..._OSLOG_START` 与 12 次 `..._TICK` | ✅ |
+
+验证中发现并修复：
+
+- `readBundleInfo` 只读 `<app>/Info.plist`，macOS 实际在 `<app>/Contents/Info.plist`；修复后 bundle id/executable 正确，oslog predicate 不再回退到 `"App"`。
+- macOS 27 上 `open --stdout/--stderr` 实际被忽略（fd 仍为 `/dev/null`）；`console=stdout` 改为直接启动 bundle executable，用固定 `/bin/sh` 包装器重定向到文件并记录 PID。
+- oslog 流增加 `NOT (subsystem BEGINSWITH "com.apple.")` 过滤，避免系统日志把应用日志挤出裁剪窗口。
+- 边界：`log` 在 workspace-write bash 中报 `Cannot run while sandboxed`，但 Host subprocess 路径可执行；本次 Agent 工具 oslog 已验证。
+
 ## 0.9.0 / 0.9.1 增量验证（2026-12-03）
 
 在 iPhone 17 / iOS 27.2 模拟器上验证新增的模拟器链路（通过 Host 契约的本地 runner；插件 reload 后可在 Agent 里直接调用）：

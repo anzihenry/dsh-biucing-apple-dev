@@ -124,10 +124,11 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `saveLog`, `assertSucceeded`, `summarizeResult`, `platformProblem`, `nowIso`.
 - `lib/format.js`: `clip`, `tailLines`, `indent`, `plural`, `formatDuration`,
   `formatBytes`, `renderText`, `bulletList`, `sections`, `errorMessage`.
-- `resolveConfig()` also owns `.xcresult` paths: `testResultsDirectory` (where
-  `apple_dev_test` writes bundles) and `xcresultHome` (the `CFFIXED_USER_HOME`
-  used for `xcresulttool`'s `TestReport` cache, so a workspace-write sandbox
-  does not need write access to `~/Library/Caches`).
+- `resolveConfig()` also owns test artifacts: `testResultsDirectory` (where
+  `apple_dev_test` writes `.xcresult` and SwiftPM JSON/JUnit files),
+  `testHistoryDirectory` (JSONL for `apple_dev_test_history`) and `xcresultHome`
+  (the `CFFIXED_USER_HOME` used for `xcresulttool`'s `TestReport` cache, so a
+  workspace-write sandbox does not need write access to `~/Library/Caches`).
 - `lib/mcp.js` (owned by the Lead): `createXcodeMcp`, `XcodeMcpClient`,
   `McpLineDecoder`, `McpError`, `isApprovalRequired`, `approvalHint`,
   `normalizeCallResult`, `summarizeTool`, `requiredParameters`.
@@ -194,9 +195,30 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `summarizePerformanceTrend`. History is JSONL under
   `.apple-dev/perf-history` by default and is an artifact, not a committed
   baseline.
+- `lib/test-history.js` (owned by the Lead): `testEnvironmentKey`,
+  `appendTestHistory`, `readTestHistory`, `summarizeTestHistory`. Test history
+  is JSONL under `.apple-dev/test-history`; `summarizeTestHistory` marks a test
+  flaky when it has both passes and failures across the retained runs.
+- `lib/junit.js` (owned by the Lead): `buildJunitXml` turns xcresult test cases
+  or parsed `swift test` cases into one JUnit XML document. It is pure and has
+  no Xcode dependency.
+- `lib/swift-test.js` (owned by the Lead): `swiftTestFilterIdentifier`,
+  `swiftCoveragePathFromOutput`, `parseSwiftCoverageJson`. SwiftPM coverage is
+  llvm-cov JSON, not xccov JSON; the normalizer keeps the shared `coverage`
+  shape (`percent`, `coveredLines`, `executableLines`, `targets`).
+- `lib/device-logs.js` (owned by the Lead): `buildDeviceSyslogArgv`,
+  `buildDeviceCrashReportArgv`, `filterDeviceSyslogOutput`,
+  `buildDeviceCrashFilesArgv`, `buildDeviceCopyFromArgv`,
+  `parseDeviceCrashFiles`, `selectCrashFiles`. `idevicesyslog` needs a
+  usbmuxd-visible (USB/paired) device; crash pulls first use
+  `idevicecrashreport` and fall back to devicectl `systemCrashLogs` copy for
+  network-only devices, because devicectl has no live syslog command.
 - `lib/tools-performance-trend.js` (owned by the Lead): read-only
   `apple_dev_performance_trend`, filters history by environment/metric and
   renders the latest series.
+- `lib/tools-test-history.js` (owned by the Lead): read-only
+  `apple_dev_test_history`. It reads the JSONL emitted by `apple_dev_test` and
+  reports flaky tests/pass rates; it never runs or mutates tests.
 - `lib/xcresult.js` (owned by the Lead): `buildXcresultSummaryArgv`,
   `buildXcresultTestsArgv`, `buildXcresultMetricsArgv`,
   `buildXcresultAttachmentsArgv`, `buildCoverageArgv`, `parseXcresultSummary`,
@@ -222,7 +244,8 @@ One owner per file, so concurrent changes never collide:
 | Performance profiling | `lib/profile.js`, `lib/tools-profile.js`, `test/profile.test.mjs` |
 | App performance tests | `lib/perf.js`, `lib/tools-performance.js`, `lib/perf-history.js`, `lib/tools-performance-trend.js`, `test/performance.test.mjs` |
 | Project inspection, build and test | `lib/project.js`, `lib/build.js`, `lib/test.js`, `lib/tools-project.js` |
-| Diagnostics: signing and logs | `lib/signing.js`, `lib/logs.js`, `lib/tools-diag.js`; `diagnose` cross-checks app/profile/device, `repair` builds with `-allowProvisioningUpdates` |
+| Diagnostics: signing and logs | `lib/signing.js`, `lib/logs.js`, `lib/device-logs.js`, `lib/tools-diag.js`; `diagnose` cross-checks app/profile/device, `repair` builds with `-allowProvisioningUpdates`; physical logs use libimobiledevice |
+| Test artifacts and history | `lib/junit.js`, `lib/test-history.js`, `lib/swift-test.js`, `lib/tools-test-history.js`; JUnit and JSONL history are artifacts, not baselines |
 | Run orchestration | `lib/run.js`, `lib/tools-run.js`, `test/run.test.mjs` |
 | Result bundles | `lib/xcresult.js`, `lib/tools-xcresult.js`, `test/xcresult.test.mjs` |
 | Settings page (Client half) | `client.js` |

@@ -1,9 +1,9 @@
 # dsh-biucing-apple-dev: Apple platform development, debugging and testing.
 #
-# The Host row carries the whole feature: nineteen agent tools — environment,
-# project, build, test, run, simulator, simulator scenarios, device, logs, signing,
-# xcresult reading, visual/release/profile, performance tests and performance
-# trends, plus the three Xcode MCP gateway tools (status, tools, call) — one
+# The Host row carries the whole feature: twenty agent tools — environment,
+# project, build, test, test history, run, simulator, simulator scenarios, device,
+# logs, signing, xcresult reading, visual/release/profile, performance tests and
+# performance trends, plus the three Xcode MCP gateway tools (status, tools, call) — one
 # read-only status route and one
 # action route that the "Apple Dev" settings page calls. The Client half
 # (client.js) renders that page, including the Xcode MCP status card; the Host
@@ -23,6 +23,9 @@
         # .xcresult bundles written by apple_dev_test and read by
         # apple_dev_test_results (relative to the session directory).
         testResultsDirectory: .apple-dev/test-results
+        # JSONL test history written by apple_dev_test and read by
+        # apple_dev_test_history for flaky-test detection.
+        testHistoryDirectory: .apple-dev/test-history
         # xcresulttool writes a TestReport cache below the user home; keep it in
         # the workspace so a workspace-write sandbox can still read bundles.
         xcresultHome: .apple-dev/cache/xcresult-home

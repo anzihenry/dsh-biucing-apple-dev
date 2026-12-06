@@ -3,7 +3,7 @@
  * attachment export) and the standalone apple_dev_test_results tool.
  */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -272,6 +272,7 @@ test('apple_dev_test writes a result bundle and merges its authoritative summary
     scheme: 'Demo',
     device: 'iPhone 17',
     coverage: true,
+    coverage_min: 50,
     result_bundle_path: bundle,
   }, {})
 
@@ -280,7 +281,12 @@ test('apple_dev_test writes a result bundle and merges its authoritative summary
   assert.equal(result.xcresult.summary.failedTests, 1)
   assert.equal(result.xcresult.summary.passedTests, 2)
   assert.equal(result.coverage.percent, 75)
+  assert.equal(result.coverageGate.passed, true)
   assert.equal(result.failingTests[0].name, 'testLogin')
+  assert.ok(result.junitPath)
+  assert.ok(result.testHistoryPath)
+  const junit = await readFile(result.junitPath, 'utf8')
+  assert.match(junit, /testLogin/)
   assert.equal(result.xcresult.attachments.count, 1)
   assert.match(result.failingTests[0].message, /XCTAssertEqual/)
   assert.ok(result.xcresult.attachments.directory.startsWith(bundle))

@@ -136,11 +136,13 @@ test('profile tool reports templates, preflight failures and a successful record
     const config = resolveConfig({ traceDirectory: join(root, 'traces') })
     const ctx = { get: (service) => (service === 'workingDirectory' ? { defaultDirectory: root } : undefined) }
 
-    const framed = fakeRunner((argv) => {
+    const framed = fakeRunner(async (argv) => {
       const joined = argv.join(' ')
       if (joined.includes('xctrace list templates')) return ok(TEMPLATE_TEXT)
       if (joined.includes('xctrace list instruments')) return ok(INSTRUMENT_TEXT)
-      return ok('Recording completed. Saving output file...')
+      const output = argv[argv.indexOf('--output') + 1]
+      await mkdir(output, { recursive: true })
+      return ok('Recording completed. Saving output file...\nOutput file saved as: ' + output)
     })
     const tool = createProfileTools(ctx, config, framed.run)[0]
     const templates = await tool.execute({ action: 'templates' }, {})
@@ -153,6 +155,29 @@ test('profile tool reports templates, preflight failures and a successful record
     assert.match(record.trace, /Time-Profiler-.*\.trace$/)
     assert.equal(record.target, 'launch /tmp/app')
     assert.match(formatProfileReport(record), /recorded/)
+
+
+    const savedAfterLimit = fakeRunner(async (argv) => {
+      if (argv.join(' ').includes('xctrace list instruments')) return ok(INSTRUMENT_TEXT)
+      const output = argv[argv.indexOf('--output') + 1]
+      await mkdir(output, { recursive: true })
+      return { ...ok('Recording completed. Saving output file...\nOutput file saved as: ' + output), ok: false, exitCode: 1 }
+    })
+    const savedTool = createProfileTools(ctx, config, savedAfterLimit.run)[0]
+    const savedRecord = await savedTool.execute({ action: 'record', template: 'Time Profiler', launch: '/tmp/app', time_limit: '2s' }, {})
+    assert.equal(savedRecord.ok, true, savedRecord.error)
+    assert.equal(savedRecord.traceSaved, true)
+
+    const runIssues = fakeRunner(async (argv) => {
+      if (argv.join(' ').includes('xctrace list instruments')) return ok(INSTRUMENT_TEXT)
+      const output = argv[argv.indexOf('--output') + 1]
+      await mkdir(output, { recursive: true })
+      return { ...ok('Recording failed with errors.\nRun issues were detected (trace is still ready to be viewed): Failed to attach'), ok: false, exitCode: 1 }
+    })
+    const issuesTool = createProfileTools(ctx, config, runIssues.run)[0]
+    const issuesRecord = await issuesTool.execute({ action: 'record', template: 'Time Profiler', launch: '/tmp/app', time_limit: '2s' }, {})
+    assert.equal(issuesRecord.ok, false)
+    assert.match(issuesRecord.error, /Run issues/)
 
     const blocked = fakeRunner((argv) => {
       if (argv.join(' ').includes('xctrace list instruments')) return ok('No instruments found')

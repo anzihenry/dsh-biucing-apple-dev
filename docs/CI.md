@@ -48,6 +48,8 @@ Artifacts to upload:
 - `.apple-dev/ci/perf-manifest.json`
 - logs under the configured `logDirectory`
 
+For test jobs, `apple_dev_test` additionally returns `junitPath`, `resultJsonPath` (SwiftPM only), `coverageGate` and `testHistoryPath`. Upload the JUnit XML, `.apple-dev/test-results/`, `.apple-dev/test-history/` and logs; the test history is an artifact, not a baseline.
+
 ## Performance job
 
 ~~~bash

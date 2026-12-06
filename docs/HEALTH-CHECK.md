@@ -1,6 +1,26 @@
 # 插件全量体检（2026-11-21）
 
-> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`；0.10.0 新增 `apple_dev_performance_test`（XCTest 性能基线 gate）；0.11.0 增加设备矩阵、JSONL 历史和 `apple_dev_performance_trend`；1.0.0 增加签名 diagnose/repair、公证/stapling、ASC validate/upload 和 CI 契约，共 19 个工具。
+> 体检时版本 0.6.0（13 个工具）。0.7.0 新增 `apple_dev_performance_profile`（xctrace 录制与调用树）；0.8.0 新增 `apple_dev_run`、`apple_dev_test_results`、`apple_dev_logs action=stream` 与 `.xcresult` 读取，共 16 个工具；0.9.0 新增模拟器生命周期、`apple_dev_simulator_scenario`、视觉矩阵、真机 console/sysdiagnose/`.ipa` 安装；0.9.1 补上 `record_video`；0.10.0 新增 `apple_dev_performance_test`（XCTest 性能基线 gate）；0.11.0 增加设备矩阵、JSONL 历史和 `apple_dev_performance_trend`；1.0.0 增加签名 diagnose/repair、公证/stapling、ASC validate/upload 和 CI 契约，共 19 个工具；1.1.0 增加 SwiftPM filter/覆盖率/JSON、build-for-testing/test-without-building/clean、coverage gate/JUnit/flaky 历史、视觉 mask/SSIM、真机 device_stream/device_crashes 与 xctrace export/compare，共 20 个工具。
+
+## 1.1.0 P1 增量验证（2026-12-06）
+
+本轮把 P1 的六组能力补齐，并保持 20 个工具。验证分三层：
+
+| 链路 | 验证方式 | 结果 |
+| --- | --- | --- |
+| SwiftPM 测试 | 真实临时 package（XCTest + @testable import）经本地 runner 跑 apple_dev_test coverage=true | ✅ 1 test passed；llvm-cov JSON 解析出 62.5% 行覆盖率；写出 JUnit XML、结构化 JSON 与 test-history |
+| SwiftPM filter/retry | 单测断言 --filter/--skip/--parallel/--maximum-repetitions 与 Xcode 标识符转换 | ✅ |
+| build-for-testing / clean | 单测断言 xcodebuild argv 的末位 action；build.js 识别 TEST BUILD/CLEAN 成功标记 | ✅ |
+| test-without-building | 单测断言命令为 test-without-building，并复用 derivedData | ✅ |
+| coverage gate / JUnit / flaky | 单测覆盖 XML 转义、coverage_min、JSONL 历史与 flaky 判定 | ✅ |
+| 视觉 mask/SSIM | 单测验证 ignore region 不计入 diff、SSIM=1；工具层接受 ignore_regions/ssim_min | ✅ |
+| 真机崩溃 | 两种传输都真实跑过：localNetwork 时 `idevicecrashreport` 报 `No device found`，工具回退到 devicectl `systemCrashLogs` 复制 `ConsoleProbe-...ips`；USB 时 `idevicecrashreport -k -f ConsoleProbe` 真实复制 3 份 `Retired/ConsoleProbe-*.ips`，递归扫描后解析出 `EXC_BREAKPOINT/SIGTRAP` | ✅ 真实通过（`via: devicectl` 与 `via: idevicecrashreport` 两条路径） |
+| 真机 syslog | 设备改为 USB（`transportType: wired`）后真实调用 `device_stream`；`idevicesyslog -u ...` 捕获 4s SpringBoard 日志（1214 行，tail 输出正常），工具识别到“有日志行”即成功；网络连接时则正确返回等待错误 | ✅ 真实通过（USB）；网络模式失败路径也已验证 |
+| xctrace 录制/toc | 通过当前 Host 真实录制 Time Profiler（7 tracks）与 Activity Monitor（3 tracks）两个 `.trace`；`record` 返回 `ok:true`、`traceSaved:true`；`toc` 均真实读取成功 | ✅ 真实通过（`Allocations` 对 `/bin/sleep` 因 SIP 拒绝 attach，符合已知限制） |
+| xctrace export | 通过当前 Host 对真实 `.trace` 执行 `action=export, toc=true`，写出 9,825 字节 `trace-toc` XML，含真实 device/process/start-date | ✅ 真实通过 |
+| xctrace compare | 通过当前 Host 对两个真实 trace 执行 `compare`：同模板 Time Profiler 返回 `identical:true`；Time Profiler vs Activity Monitor 返回 `tracksAdded:[Activity Monitor]`、`tracksRemoved:[Time Profiler, Points of Interest, Hangs, CPU, Process/Thread]` 及 detail 增删 | ✅ 真实通过（同构与差异两种输入） |
+
+全量自动测试：node --test，251 tests / 0 failures。真实 xctrace 尝试还暴露了一个 bug：`record` 在 trace 已保存但 xctrace 以非零码退出时误报 `ok:false`；已改为“trace 目录存在且无 Run Issues 即成功”，并补了单测。已知边界：ssim_min 使用全局 SSIM（信息性指标）；compare 比较 TOC 结构而非逐样本数值；SwiftPM 覆盖率 JSON 依赖 swift test --show-codecov-path 返回的 llvm-cov 文件。
 
 ## macOS console 端到端验证（2026-12-06）
 

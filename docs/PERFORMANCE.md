@@ -131,3 +131,19 @@ Baselines are keyed by scheme, configuration, device, OS, platform, Xcode versio
 - **Pseudo-terminal**: direct `xcodebuild test` in workspace-write bash may need full access; the DSH Host `subprocess` path is the intended route.
 - **Cold simulator**: boot it before the run; first boot is not part of app performance.
 - **Result bundle path exists**: xcodebuild will not overwrite it; the tool rejects the path before running.
+
+## 8. Trace export and compare
+
+Use `apple_dev_performance_profile action=export` to write a trace's TOC, an XPath-selected table, or the default XML for external tooling:
+
+~~~json
+{ "action": "export", "trace": ".apple-dev/traces/Time Profiler-....trace", "toc": true }
+~~~
+
+`action=compare` diffs two trace TOCs by track and detail name, which is useful for checking that a recording template still captures the same instruments after a change:
+
+~~~json
+{ "action": "compare", "trace": ".apple-dev/traces/baseline.trace", "compare_trace": ".apple-dev/traces/candidate.trace" }
+~~~
+
+The comparison is structural (tracks/details), not a numeric sample diff. Use `show` or `export --xpath` for the underlying data.

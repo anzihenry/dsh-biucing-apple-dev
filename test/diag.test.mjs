@@ -253,7 +253,7 @@ test('createDiagTools returns exactly the two valid plain tool definitions', () 
   assert.equal(signing.parameters.properties.limit.type, 'integer')
 
   const logs = tools.find((tool) => tool.name === 'apple_dev_logs')
-  assert.deepEqual(logs.parameters.properties.action.enum, ['show', 'stream', 'crashes', 'symbolicate'])
+  assert.deepEqual(logs.parameters.properties.action.enum, ['show', 'stream', 'crashes', 'symbolicate', 'device_stream', 'device_crashes'])
   assert.equal(logs.parameters.properties.device.type, 'string')
   assert.equal(logs.parameters.properties.message_contains.type, 'string')
   assert.equal(logs.parameters.properties.duration_ms.type, 'integer')

@@ -25,6 +25,7 @@ const EXPECTED = [
   'apple_dev_simulator',
   'apple_dev_simulator_scenario',
   'apple_dev_test',
+  'apple_dev_test_history',
   'apple_dev_test_results',
   'apple_dev_visual',
   'apple_dev_xcode_call',
@@ -72,7 +73,7 @@ test('index exports the Host plugin contract', () => {
   assert.deepEqual(inject, ['tools', 'subprocess'])
 })
 
-test('apply registers all nineteen Apple Dev tools exactly once', () => {
+test('apply registers all twenty Apple Dev tools exactly once', () => {
   const ctx = fakeContext()
   apply(ctx, config)
   const names = ctx.toolsRegistered.map((tool) => tool.name).sort()

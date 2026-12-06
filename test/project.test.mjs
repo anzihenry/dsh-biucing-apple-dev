@@ -389,6 +389,12 @@ test('parseBuildOutput reports a successful xcodebuild run', () => {
   assert.equal(parsed.warningCount, 1)
 })
 
+test('parseBuildOutput recognizes test-build and clean success markers', () => {
+  assert.equal(parseBuildOutput('** TEST BUILD SUCCEEDED **').result, 'succeeded')
+  assert.equal(parseBuildOutput('** TEST BUILD FAILED **').result, 'failed')
+  assert.equal(parseBuildOutput('** CLEAN SUCCEEDED **').result, 'succeeded')
+})
+
 test('parseBuildOutput reports a successful SwiftPM run', () => {
   const parsed = parseBuildOutput(SWIFT_BUILD_SUCCEEDED_TEXT)
   assert.equal(parsed.result, 'succeeded')

@@ -87,8 +87,9 @@ Rules:
 - Side-effect-free registration: no process spawning at `apply` time.
 
 ## CommandResult (`runner`)
-`{ ok, command, argv, cwd, exitCode, signal, timedOut, cancelled, spawnError,
-stdout, stderr, stdoutTruncated, stderrTruncated, truncated, durationMs }`.
+`{ ok, command, argv, cwd, label, exitCode, signal, timedOut, cancelled,
+spawnError, stdout, stderr, stdoutTruncated, stderrTruncated,
+stdoutSpillPath?, stderrSpillPath?, truncated, durationMs }`.
 `run()` never throws for exit codes; it does throw for invalid argv.
 
 ## Routes consumed by `client.js`
@@ -98,15 +99,15 @@ routes (`scope` is the `webServer` inject scope; `mcp` is the optional
 lazily-connected Xcode MCP client). The Client module must not add routes.
 
 - `GET /dsh-biucing-apple-dev/status` →
-  `{ ok: true, generatedAt: string, toolchain: {...}, simulators: [...],
-     signing: { count: number, identities: string[] }, error?: string,
-     xcodeMcp?: { state, server?, toolCount?, approval?, bridge?, error?, stale? } }`
+  `{ ok: true, generatedAt: string, platform: string, toolchain: {...},
+     simulators: [...], signing: { count: number, identities: string[] },
+     error?: string, xcodeMcp?: { state, server?, toolCount?, approval?, bridge?, error?, stale? } }`
   Simulators: `{ udid, name, platform, osVersion, state }`.
   `xcodeMcp` is present only when the route was registered with an MCP client.
   `state` is `connecting | ready | unavailable | disabled`; the route never
   waits for the bridge — it starts one bounded background probe (8 s) and
   serves the cached snapshot (15 s when ready, 30 s after a failure).
-- `POST /dsh-biucing-apple-dev/action` body
+- `POST /dsh-biucing-apple-dev/action` simulator body
   `{ action: 'boot'|'shutdown'|'open'|'erase', device: string }` (device is a
   UDID or exact device name) →
   `{ ok: boolean, message: string, error?: string, simulators?: [...] }`.
@@ -141,8 +142,9 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   `collectThreads`, `collectDsymBinaries`, `symbolicateReport`,
   `formatSymbolicatedReport`, `readCrashText`.
 - `lib/visual.js` (owned by the Lead): `parseBmp`, `encodeBmp`, `compareRgb`,
+  `normalizeIgnoreRegions`, `computeSsim`, `visualKey`, `sanitizeVisualName`,
   `visualPaths`, `storeCapture`, `approveBaseline`, `listVisualEntries`,
-  `pngToBmp`, `bmpToPng`, `loadPngPixels`.
+  `readJsonFile`, `writeJsonFile`, `pngToBmp`, `bmpToPng`, `loadPngPixels`.
 - `lib/release.js` (owned by the Lead): `buildArchiveArgv`, `buildExportArgv`,
   `buildExportOptionsPlist`, `buildNotarizeArgv`, `buildStaplerArgv`,
   `buildAltoolArgv`, `buildLaneArgv`, `parseReleaseOutput`, `parseLanes`,
@@ -150,9 +152,9 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   profile; validate/upload uses an API Key ID/Issuer (optional `.p8` path),
   never a password.
 - `lib/profile.js` (owned by the Lead): `buildTemplatesArgv`,
-  `buildInstrumentsArgv`, `buildRecordArgv`, `buildTocArgv`, `buildShowArgv`,
-  `parseTemplates`, `parseTocMarkdown`, `countInstruments`, `listTraces`,
-  `normalizeTimeLimit`.
+  `buildInstrumentsArgv`, `buildRecordArgv`, `buildExportArgv`, `buildTocArgv`,
+  `buildShowArgv`, `compareTocs`, `parseTemplates`, `parseTocMarkdown`,
+  `countInstruments`, `listTraces`, `normalizeTimeLimit`.
 - `lib/env.js` (owned by the Lead): `readToolchain`, `readXcodeVersion`,
   parsing helpers, `listXcodes`, `parseSimulatorList`.
 - `lib/simulator.js` (owned by the Lead): `listSimulators`, `boot`, `shutdown`,

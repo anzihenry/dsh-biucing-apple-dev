@@ -44,7 +44,9 @@ Manifest shape (schemaVersion 1):
 Artifacts to upload:
 
 - `.xcresult` bundles referenced by `resultBundlePath`
-- `.apple-dev/perf-history/` (JSONL history)
+- `.apple-dev/test-results/` (SwiftPM JSON result + JUnit XML)
+- `.apple-dev/test-history/` (JSONL test history)
+- `.apple-dev/perf-history/` (JSONL performance history)
 - `.apple-dev/ci/perf-manifest.json`
 - logs under the configured `logDirectory`
 

@@ -98,17 +98,32 @@ test('every registered tool has a projectable schema and a text renderer', () =>
   }
 })
 
-test('the four action-style tools declare an action enum', () => {
+test('action-style tools expose an action enum, required where applicable', () => {
   const ctx = fakeContext()
   apply(ctx, config)
   const byName = new Map(ctx.toolsRegistered.map((tool) => [tool.name, tool]))
-  for (const name of ['apple_dev_project', 'apple_dev_simulator', 'apple_dev_signing', 'apple_dev_logs']) {
+  const requiredActionTools = [
+    'apple_dev_project',
+    'apple_dev_simulator',
+    'apple_dev_signing',
+    'apple_dev_logs',
+    'apple_dev_device',
+    'apple_dev_simulator_scenario',
+    'apple_dev_performance_profile',
+    'apple_dev_release',
+    'apple_dev_visual',
+  ]
+  for (const name of requiredActionTools) {
     const tool = byName.get(name)
     const action = tool.parameters.properties.action
     assert.ok(action, `${name} declares action`)
     assert.ok(Array.isArray(action.enum) && action.enum.length >= 2, `${name} action is an enum`)
     assert.ok(tool.parameters.required.includes('action'), `${name} requires action`)
   }
+  const buildAction = byName.get('apple_dev_build').parameters.properties.action
+  assert.ok(buildAction, 'build declares an optional action')
+  assert.ok(Array.isArray(buildAction.enum) && buildAction.enum.length >= 2, 'build action is an enum')
+  assert.ok(!Array.isArray(byName.get('apple_dev_build').parameters.required) || !byName.get('apple_dev_build').parameters.required.includes('action'), 'build action stays optional')
   assert.ok(byName.get('apple_dev_build').parameters.properties.scheme, 'build takes a scheme')
   assert.ok(byName.get('apple_dev_build').parameters.properties.destination, 'build takes a destination')
   assert.ok(byName.get('apple_dev_test').parameters.properties.only_testing, 'test takes only_testing')

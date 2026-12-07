@@ -1,6 +1,9 @@
 # Apple Dev 验证状态（当前）
 
 > 当前版本 1.1.0，20 个工具。本文件只保留当前验证状态、最近增量和复跑入口。
+> 验证日期 2026-12-06 · 代码基线 `5b84aff`（P1 功能提交；后续文档提交见 git log）。
+>
+> **结论**：核心开发链路已验证；签名/ASC 凭据、Xcode MCP 首次审批和 SIP attach 仍受外部条件限制。
 
 ## 当前环境（2026-12-06）
 
@@ -33,7 +36,9 @@
 
 全量自动测试：node --test，251 tests / 0 failures。真实 xctrace 尝试还暴露了一个 bug：`record` 在 trace 已保存但 xctrace 以非零码退出时误报 `ok:false`；已改为“trace 目录存在且无 Run Issues 即成功”，并补了单测。已知边界：ssim_min 使用全局 SSIM（信息性指标）；compare 比较 TOC 结构而非逐样本数值；SwiftPM 覆盖率 JSON 依赖 swift test --show-codecov-path 返回的 llvm-cov 文件。
 
-## macOS console 端到端验证（2026-12-06）
+## 专项验证
+
+### macOS console 端到端验证（2026-12-06）
 
 用 XcodeGen 生成一个最小 macOS App `MacConsoleProbe`（`.apple-dev/verify/MacConsoleProbe`），真实 `xcodebuild` 构建后，先通过本地 runner、再通过 HMR 重载后的 Agent 工具（Host subprocess）执行：
 

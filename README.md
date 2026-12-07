@@ -192,7 +192,7 @@ MCP 返回的图片（Preview 截图、设备截图）落到 `.apple-dev/logs/mc
 开发命令、HMR、无损 JSON 边界和模块目录见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)；内部工具、路由与共享函数契约见 [docs/CONTRACTS.md](docs/CONTRACTS.md)。
 
 ```bash
-node --check index.js && node --check lib/*.js && node --check client.js
+for f in index.js client.js lib/*.js; do node --check "$f" || exit 1; done
 node --test
 ```
 

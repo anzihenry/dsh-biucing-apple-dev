@@ -8,7 +8,7 @@
 
 ```bash
 cd dsh-biucing-apple-dev
-node --check index.js && node --check lib/*.js && node --check client.js
+for f in index.js client.js lib/*.js; do node --check "$f" || exit 1; done
 node --test
 ```
 

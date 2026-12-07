@@ -118,122 +118,49 @@ lazily-connected Xcode MCP client). The Client module must not add routes.
   Both are refused when `mcpEnabled` is false. Same-origin only; never expose a
   generic command endpoint.
 
-## Shared functions
+## Module capabilities
 
-- `lib/runner.js`: `resolveConfig`, `createRunner`, `resolveUserPath`,
-  `sessionDirectory`, `isInsideDirectory`, `resolveExecutable`, `hasExecutable`,
-  `saveLog`, `assertSucceeded`, `summarizeResult`, `platformProblem`, `nowIso`.
-- `lib/format.js`: `clip`, `tailLines`, `indent`, `plural`, `formatDuration`,
-  `formatBytes`, `renderText`, `bulletList`, `sections`, `errorMessage`.
-- `resolveConfig()` also owns test artifacts: `testResultsDirectory` (where
-  `apple_dev_test` writes `.xcresult` and SwiftPM JSON/JUnit files),
-  `testHistoryDirectory` (JSONL for `apple_dev_test_history`) and `xcresultHome`
-  (the `CFFIXED_USER_HOME` used for `xcresulttool`'s `TestReport` cache, so a
-  workspace-write sandbox does not need write access to `~/Library/Caches`).
-- `lib/mcp.js` (owned by the Lead): `createXcodeMcp`, `XcodeMcpClient`,
-  `McpLineDecoder`, `McpError`, `isApprovalRequired`, `approvalHint`,
-  `normalizeCallResult`, `summarizeTool`, `requiredParameters`.
-- `lib/tools-mcp.js` (owned by the Lead): `createMcpTools`, `MUTATING_TOOLS`,
-  `shapeCatalog`, `parseWorkspaces`, and the three report formatters.
-- `lib/device.js` (owned by the Lead): `DEVICE_ACTIONS`, devicectl argv builders,
-  `parseDeviceList`, `parseDeviceDetails`, `parseApps`, `parseProcesses`,
-  `selectDevice`, `filterApps`, `parseDevicectlJson`.
-- `lib/crash.js` (owned by the Lead): `parseIps`, `crashFacts`,
-  `collectThreads`, `collectDsymBinaries`, `symbolicateReport`,
-  `formatSymbolicatedReport`, `readCrashText`.
-- `lib/visual.js` (owned by the Lead): `parseBmp`, `encodeBmp`, `compareRgb`,
-  `normalizeIgnoreRegions`, `computeSsim`, `visualKey`, `sanitizeVisualName`,
-  `visualPaths`, `storeCapture`, `approveBaseline`, `listVisualEntries`,
-  `readJsonFile`, `writeJsonFile`, `pngToBmp`, `bmpToPng`, `loadPngPixels`.
-- `lib/release.js` (owned by the Lead): `buildArchiveArgv`, `buildExportArgv`,
-  `buildExportOptionsPlist`, `buildNotarizeArgv`, `buildStaplerArgv`,
-  `buildAltoolArgv`, `buildLaneArgv`, `parseReleaseOutput`, `parseLanes`,
-  `findFastlaneRoot`, `latestArchive`, `findIpa`. Notarize uses a keychain
-  profile; validate/upload uses an API Key ID/Issuer (optional `.p8` path),
-  never a password.
-- `lib/profile.js` (owned by the Lead): `buildTemplatesArgv`,
-  `buildInstrumentsArgv`, `buildRecordArgv`, `buildExportArgv`, `buildTocArgv`,
-  `buildShowArgv`, `compareTocs`, `parseTemplates`, `parseTocMarkdown`,
-  `countInstruments`, `listTraces`, `normalizeTimeLimit`.
-- `lib/env.js` (owned by the Lead): `readToolchain`, `readXcodeVersion`,
-  parsing helpers, `listXcodes`, `parseSimulatorList`.
-- `lib/simulator.js` (owned by the Lead): `listSimulators`, `boot`, `shutdown`,
-  `erase`, `openSimulator`, `installApp`, `launchApp`, `terminateApp`,
-  `screenshot`, `appContainer`, `resolveDevice`, `createSimulator`,
-  `deleteSimulator`, `cloneSimulator`, `renameSimulator`, `uninstallApp`,
-  `listApps`.
-- `lib/simulator-scenario.js` (owned by the Lead): `buildStatusBarArgv`,
-  `statusBar`, `getUiSetting`, `setUiSetting`, `openUrl`, `pushNotification`,
-  `privacy`, `location`, `addMedia`, `recordVideo`, `diagnose`, `resetKeychain`,
-  `buildRecordVideoArgv`, `RECORD_VIDEO_SCRIPT`, and the privacy/UI allowlists.
-  `recordVideo` and macOS stdout capture are the two wrapped commands. The
-  `recordVideo` script sends SIGINT to `simctl io recordVideo` after N seconds
-  (the runner's own cancel is SIGTERM, which would leave an unfinalized .mov);
-  `MACOS_CAPTURE_SCRIPT` launches the bundle executable with `nohup`, redirects
-  stdout/stderr to files and records the PID. Both are fixed scripts and every
-  value is a positional argument; the scripts contain no interpolation.
-- `lib/logs.js` (owned by the Lead): `buildLogShowArgv`, `buildLogStreamArgv`,
-  `buildHostLogStreamArgv`, `streamLogs`, `streamHostLogs`, `formatStreamOutput`,
-  crash-report discovery/read helpers.
-- `lib/run.js` (owned by the Lead): `buildSimulatorLaunchArgv`,
-  `buildMacosCaptureArgv`, `MACOS_CAPTURE_SCRIPT`, `buildMacosLaunchArgv`,
-  `simulatorChildEnvironment`, `buildSwiftRunArgv`, `productDirectoryMatches`,
-  `findBuiltApp`, `readBundleInfo`, `resolvePhysicalDevice`, `installOnDevice`,
-  `launchOnDevice`, `launchOnDeviceConsole`, `readBoundedFile`, `waitFor`.
-  `readBundleInfo` tries the bundle-root Info.plist first and falls back to
-  `Contents/Info.plist` for macOS apps.
-- `lib/perf.js` (owned by the Lead): `summarizeSamples`,
-  `flattenPerformanceMetrics`, `buildPerformanceBaseline`,
-  `readPerformanceBaseline`, `writePerformanceBaseline`, `defaultAbsoluteFloor`,
-  `comparePerformance`. It owns the reviewable `PerfBaselines/*.json` contract
-  (schemaVersion 1, environment key, per-test/per-metric median/samples).
-- `lib/tools-performance.js` (owned by the Lead): `apple_dev_performance_test`;
-  it composes `executeTest()` with `include_metrics`, runs XCTest performance
-  only, and gates on the baseline. `devices` runs a sequential matrix and
-  `history_path` appends one JSONL record per environment. `xctrace` remains a
-  separate investigation tool (`apple_dev_performance_profile`).
-- `lib/perf-history.js` (owned by the Lead): `performanceEnvironmentKey`,
-  `appendPerformanceHistory`, `readPerformanceHistory`,
-  `summarizePerformanceTrend`. History is JSONL under
-  `.apple-dev/perf-history` by default and is an artifact, not a committed
-  baseline.
-- `lib/test-history.js` (owned by the Lead): `testEnvironmentKey`,
-  `appendTestHistory`, `readTestHistory`, `summarizeTestHistory`. Test history
-  is JSONL under `.apple-dev/test-history`; `summarizeTestHistory` marks a test
-  flaky when it has both passes and failures across the retained runs.
-- `lib/junit.js` (owned by the Lead): `buildJunitXml` turns xcresult test cases
-  or parsed `swift test` cases into one JUnit XML document. It is pure and has
-  no Xcode dependency.
-- `lib/swift-test.js` (owned by the Lead): `swiftTestFilterIdentifier`,
-  `swiftCoveragePathFromOutput`, `parseSwiftCoverageJson`. SwiftPM coverage is
-  llvm-cov JSON, not xccov JSON; the normalizer keeps the shared `coverage`
-  shape (`percent`, `coveredLines`, `executableLines`, `targets`).
-- `lib/device-logs.js` (owned by the Lead): `buildDeviceSyslogArgv`,
-  `buildDeviceCrashReportArgv`, `filterDeviceSyslogOutput`,
-  `buildDeviceCrashFilesArgv`, `buildDeviceCopyFromArgv`,
-  `parseDeviceCrashFiles`, `selectCrashFiles`. `idevicesyslog` needs a
-  usbmuxd-visible (USB/paired) device; crash pulls first use
-  `idevicecrashreport` and fall back to devicectl `systemCrashLogs` copy for
-  network-only devices, because devicectl has no live syslog command.
-- `lib/tools-performance-trend.js` (owned by the Lead): read-only
-  `apple_dev_performance_trend`, filters history by environment/metric and
-  renders the latest series.
-- `lib/tools-test-history.js` (owned by the Lead): read-only
-  `apple_dev_test_history`. It reads the JSONL emitted by `apple_dev_test` and
-  reports flaky tests/pass rates; it never runs or mutates tests.
-- `lib/xcresult.js` (owned by the Lead): `buildXcresultSummaryArgv`,
-  `buildXcresultTestsArgv`, `buildXcresultMetricsArgv`,
-  `buildXcresultAttachmentsArgv`, `buildCoverageArgv`, `parseXcresultSummary`,
-  `parseXcresultTests`, `parseCoverageReport`, `parseAttachmentManifest`,
-  `readXcresult`, `listAttachmentFiles`, `normalizeMetrics`.
-- `lib/tools-project.js` also exports `executeBuild` so `apple_dev_run` composes
-  the same build implementation instead of forking it. `apple_dev_test` writes
-  an auto-named `.xcresult` under `config.testResultsDirectory` and reads it
-  through `lib/xcresult.js`.
+Key exports only — not every helper. Treat this as the public contract surface of each module; update the row when its interface changes.
 
-## Module ownership
+| Module | Key exports | Contract / purpose |
+| --- | --- | --- |
+| `lib/runner.js` | `resolveConfig`, `createRunner`, `resolveUserPath`, `sessionDirectory`, `saveLog`, `platformProblem` | Process/config/path plumbing; `resolveConfig()` owns the test artifact directories. |
+| `lib/format.js` | `clip`, `tailLines`, `indent`, `plural`, `formatDuration`, `formatBytes`, `renderText`, `sections`, `errorMessage` | Bounded model-facing text and report formatting. |
+| `lib/project.js`, `lib/build.js`, `lib/test.js` | project discovery/listing, `buildDestination`, `parseBuildOutput`, `parseTestOutput` | Xcode/SwiftPM project discovery, destination/build parsing and test-output parsing. |
+| `lib/xcresult.js` | `readXcresult`, `parseXcresultSummary`, `parseXcresultTests`, `parseCoverageReport`, `parseAttachmentManifest`, argv builders | Authoritative `.xcresult` summary/tests/metrics/coverage/attachments. |
+| `lib/env.js`, `lib/simulator.js` | `readToolchain`, `readXcodeVersion`, `listSimulators`, lifecycle actions, `resolveDevice` | Toolchain discovery and `simctl` lifecycle operations. |
+| `lib/simulator-scenario.js` | `buildStatusBarArgv`, `buildRecordVideoArgv`, scenario operations and allowlists | Simulator scenario injection; `recordVideo` uses a fixed SIGINT-finalizer script with positional arguments. |
+| `lib/device.js`, `lib/device-logs.js` | devicectl argv/parsers, `buildDeviceSyslogArgv`, `buildDeviceCrashReportArgv`, crash-copy helpers | Physical-device control; `device_stream` needs usbmuxd, crash pulls fall back to devicectl `systemCrashLogs`. |
+| `lib/logs.js`, `lib/crash.js` | `showLogs`, `streamLogs`, `streamHostLogs`, `listCrashReports`, `readCrashReport`, `parseIps`, `symbolicateReport` | Simulator/host logs and `.ips` crash discovery/symbolication. |
+| `lib/signing.js` | `readIdentities`, `readProvisioningProfiles`, `inspectApp`, `readEntitlements`, `verifyApp` | Keychain/profile inspection, codesign/entitlements, `spctl` assessment. |
+| `lib/run.js` | `findBuiltApp`, `readBundleInfo`, simulator/devicectl/macOS launch argv, `waitFor` | Run orchestration; `readBundleInfo` falls back to `Contents/Info.plist` for macOS apps. |
+| `lib/visual.js` | `compareRgb`, `computeSsim`, `normalizeIgnoreRegions`, `visualKey`, `visualPaths`, capture helpers | Screenshot baselines, masks, pixel diff and SSIM. |
+| `lib/perf.js`, `lib/perf-history.js` | `summarizeSamples`, baseline build/read/write/compare, history append/read/trend | Reviewable `PerfBaselines/*.json` and JSONL performance history. |
+| `lib/profile.js` | `buildTemplatesArgv`, `buildRecordArgv`, `buildTocArgv`, `buildShowArgv`, `buildExportArgv`, `compareTocs` | `xctrace` recordings, TOC/show and export/compare. |
+| `lib/release.js` | archive/export/notarize/staple/altool/lane argv builders and parsers | Release pipeline; notarize uses a keychain profile, upload uses an ASC API Key, never a password. |
+| `lib/mcp.js`, `lib/tools-mcp.js` | `XcodeMcpClient`, `McpLineDecoder`, `createMcpTools`, `MUTATING_TOOLS` | Xcode MCP stdio client and the three gateway tools. |
+| `lib/junit.js`, `lib/test-history.js`, `lib/swift-test.js`, `lib/tools-test-history.js` | `buildJunitXml`, test history append/read/summarize, SwiftPM filter/coverage helpers | Test artifacts; JUnit is pure, history is JSONL, `apple_dev_test_history` is read-only. |
+| `lib/tools-performance.js`, `lib/tools-performance-trend.js` | performance test tool and trend reader | XCTest metrics/baseline gate and read-only trend reporting. |
+| `lib/tools-project.js` | tool factories plus `executeBuild` | `apple_dev_run` composes the same build implementation; test writes an auto-named `.xcresult`. |
+| `lib/tools-*.js` | one `createXxxTools` factory per tool | Tool schema/execute/render definitions; follow the factory contract above. |
+| `lib/ui.js`, `client.js`, `index.js` | `registerAppleDevRoutes`, settings page, `apply` | Host registration, settings routes and the client half. |
 
-One owner per file, so concurrent changes never collide:
+### Wrapped scripts
+
+`RECORD_VIDEO_SCRIPT` and `MACOS_CAPTURE_SCRIPT` are fixed `/bin/sh` wrappers; every value is positional and never string-interpolated. `recordVideo` sends SIGINT to finalize the movie; macOS stdout capture uses `nohup` plus output files and a recorded PID.
+
+## Testing
+
+- Syntax: `for f in index.js client.js lib/*.js; do node --check "$f" || exit 1; done`.
+- Full suite: `node --test` (`npm test` is the same command).
+- `test/docs.test.mjs` guards the README capability table and MCP config documentation from drifting.
+- `test/integration.test.mjs` checks registration and tool schemas; parser/tool tests use fake runners instead of a real Xcode toolchain.
+- Fake-runner tests prove argv and contracts, not real hardware behavior. Record real simulator/device/signing evidence in [`docs/HEALTH-CHECK.md`](HEALTH-CHECK.md).
+- When adding a tool or changing a public export, update the README and this file, then run the docs test.
+
+## Module areas
+
+These are file-area boundaries, not named owners. Use them to keep code, tests and docs together; add a `CODEOWNERS` file later if enforced ownership is needed.
 
 | Area | Files |
 | --- | --- |
@@ -253,8 +180,4 @@ One owner per file, so concurrent changes never collide:
 | Settings page (Client half) | `client.js` |
 | CI contract | `scripts/apple-dev-ci.mjs`, `docs/CI.md` |
 
-Installation and verification are Lead steps: contributors validate with
-`node --check <file>` and `node --test` and do not run Plugin Manager
-operations. After editing files of an already-installed bundle, a Plugin
-Manager disable/enable of the row triggers an HMR recomposition that loads the
-changed modules without restarting the Host.
+Plugin Manager installation and HMR are outside the automated suite; see [CONTRIBUTING.md](CONTRIBUTING.md).

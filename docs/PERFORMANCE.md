@@ -2,6 +2,15 @@
 
 This guide is about the **app under development**, not the plugin's own overhead. It uses XCTest `measure(metrics:)`, the `.xcresult` metric samples, a reviewable JSON baseline, and optional nightly history.
 
+## Prerequisites
+
+- macOS + Xcode; run `apple_dev_env` to confirm the active toolchain. Xcode 27.2 is the tested version.
+- A dedicated performance test target that calls `measure(metrics:)`; keep functional tests separate.
+- A booted simulator runtime and a fixed device/OS/appearance/Dynamic Type/locale/test data set. Pin the same destination across baseline, gate and nightly runs.
+- A Release or Profile configuration. If the unit test target uses `@testable import`, enable testability or move the performance test to a UI test target.
+- For a physical-device run: valid signing and an explicit destination; the `devices` matrix is simulator-only by default.
+- Committed `PerfBaselines/*.json` for non-update gate runs; `.apple-dev/perf-history` is an artifact.
+
 ## 1. Add a performance test target
 
 Create a dedicated `AppPerformanceTests` target (unit or UI test) and keep functional tests out of it. A small start:
@@ -35,7 +44,21 @@ final class FeedPerformanceTests: XCTestCase {
 
 Use a fixed simulator model, OS, appearance, Dynamic Type, locale and test data. Run a **Release/Profile** build, not Debug. If the unit test target uses `@testable import`, Release testability is off by default; use a Profile configuration with `ENABLE_TESTABILITY=YES` or move launch/scroll tests to a UI test target.
 
-## 2. First run: create the baseline
+### Common metrics
+
+| Metric | Measures | Notes |
+| --- | --- | --- |
+| `XCTClockMetric()` | Wall-clock time of the measured block | Good for scroll/feature loops; unit is time as reported by XCTest. |
+| `XCTMemoryMetric(application:)` | Peak/physical memory for the app | Memory floor in the gate is 2 MB. |
+| `XCTApplicationLaunchMetric(...)` | App launch duration | Use from a UI/launch test; ideal for cold-launch baselines. |
+| `XCTHitchMetric(application:)` | Scroll/render hitch metric | Compare only within the same environment; unit as reported by XCTest. |
+| `XCTStorageMetric` / `XCTCPUMetric` | Disk writes / CPU work | Optional; use when the feature touches storage or CPU-heavy paths; units come from XCTest. |
+
+## 2. Environment policy
+
+Read this before creating the first baseline. Baselines are keyed by scheme, configuration, device, OS, platform, Xcode version and host architecture. A different device, Xcode version or architecture marks the baseline as environment-mismatch. Keep one baseline per environment; `strict_environment: true` turns the warning into a gate. Do not compare a simulator baseline with a physical-device baseline.
+
+## 3. First run: create the baseline
 
 ~~~json
 {
@@ -50,7 +73,7 @@ Use a fixed simulator model, OS, appearance, Dynamic Type, locale and test data.
 
 The baseline is written to `PerfBaselines/<scheme>-<device>-<os>-<configuration>.json`. **Commit that file** with the feature, after reviewing the numbers. `.apple-dev/perf-history` is an artifact and stays out of git.
 
-## 3. Feature loop
+## 4. Feature loop
 
 ~~~json
 {
@@ -70,7 +93,7 @@ The default gate is:
 
 If the change is intentional, rerun with `update_baseline: true` and commit the baseline diff. If a regression is reported and you need a deep dive, use `apple_dev_performance_profile` (xctrace); do not use xctrace as the daily gate.
 
-## 4. Device matrix
+## 5. Device matrix
 
 `devices` runs the same tests sequentially, one baseline per environment:
 
@@ -87,7 +110,7 @@ If the change is intentional, rerun with `update_baseline: true` and commit the 
 
 `baseline_path` and `result_bundle_path` cannot be combined with `devices`; each device gets its own generated bundle and per-environment baseline. Matrix runs are simulator-only by default; a physical-device run needs a valid signing setup and an explicit destination per run.
 
-## 5. Nightly and history
+## 6. Nightly and history
 
 A nightly run should use the same fixed environment as the baseline. Example DSH scheduled prompt:
 
@@ -119,10 +142,6 @@ Each run appends one JSONL record per environment to `.apple-dev/perf-history/<e
 - `.xcresult` bundles
 - `.apple-dev/perf-history/`
 - the current `PerfBaselines/` (to compare what CI used)
-
-## 6. Environment policy
-
-Baselines are keyed by scheme, configuration, device, OS, platform, Xcode version and host architecture. A different device, Xcode version or architecture marks the baseline as environment-mismatch. Keep one baseline per environment; `strict_environment: true` turns the warning into a gate. Do not compare a simulator baseline with a physical-device baseline.
 
 ## 7. Common failures
 

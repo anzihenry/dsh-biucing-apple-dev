@@ -1,6 +1,16 @@
 # CI contract
 
-This document is the machine-facing contract for running the Apple Dev plugin in CI/nightly jobs. The DSH tools return JSON already; the standalone `scripts/apple-dev-ci.mjs` adds a process exit code and a manifest for schedulers that cannot read a tool result.
+This document is the machine-facing contract for running the Apple Dev plugin in CI/nightly jobs. The DSH tools return JSON already; the standalone `scripts/apple-dev-ci.mjs` currently implements the performance gate and adds a process exit code and manifest for schedulers that cannot read a tool result. Test jobs use the `apple_dev_test` tool contract below.
+
+## Prerequisites
+
+- macOS runner with Xcode installed, first-launch/license accepted, and a working `xcodebuild -version`.
+- Xcode 27.2 tested; Xcode 16+ is needed for modern `xcresulttool`, Xcode 26+ only for Xcode MCP.
+- Node.js `>=22` for `scripts/apple-dev-ci.mjs`.
+- A booted simulator runtime matching the baseline (for example iPhone 17 / iOS 27.2); pin the Xcode and simulator OS so the environment key matches.
+- Committed `PerfBaselines/*.json` for non-update performance runs.
+- Signing / ASC credentials only for device installs or release; simulator test and performance jobs need none.
+- Network access only for notarize / upload / TestFlight / fastlane.
 
 ## Exit codes
 
@@ -11,7 +21,7 @@ This document is the machine-facing contract for running the Apple Dev plugin in
 | 2 | Usage error |
 | 3 | Internal/runner error |
 
-## Output
+## Manifest
 
 - stdout: one JSON document when `--json` is passed; otherwise a human report plus the manifest path
 - stderr: diagnostics only
@@ -41,7 +51,7 @@ Manifest shape (schemaVersion 1):
 }
 ~~~
 
-Artifacts to upload:
+## Artifacts to upload
 
 - `.xcresult` bundles referenced by `resultBundlePath`
 - `.apple-dev/test-results/` (SwiftPM JSON result + JUnit XML)
@@ -50,7 +60,7 @@ Artifacts to upload:
 - `.apple-dev/ci/perf-manifest.json`
 - logs under the configured `logDirectory`
 
-For test jobs, `apple_dev_test` additionally returns `junitPath`, `resultJsonPath` (SwiftPM only), `coverageGate` and `testHistoryPath`. Upload the JUnit XML, `.apple-dev/test-results/`, `.apple-dev/test-history/` and logs; the test history is an artifact, not a baseline.
+For test jobs, `apple_dev_test` returns `junitPath`, `resultJsonPath` (SwiftPM only), `coverageGate` and `testHistoryPath`. Upload the JUnit XML, `.apple-dev/test-results/`, `.apple-dev/test-history/` and logs; test history is an artifact, not a baseline.
 
 ## Performance job
 
@@ -78,7 +88,45 @@ npm run ci:perf -- \
 
 The command is a **gate**, not a baseline updater. Create/update baselines in a controlled local run with `update_baseline: true` (or `--update-baseline`), review the diff, and commit `PerfBaselines/*.json`.
 
-## GitHub Actions sketch
+## Test job
+
+The standalone CLI currently exposes only `perf`; there is no `npm run ci:test`. A test job calls `apple_dev_test` through the DSH Host, or through a thin wrapper that maps its result to the same exit-code contract.
+
+Recommended sequence:
+
+1. Optional warm build: `apple_dev_build action=build-for-testing`.
+2. Run `apple_dev_test` (or `test_without_building: true` after the warm build).
+3. Set `coverage: true` and `coverage_min`; set `junit_path` and `result_bundle_path` (the result path must not exist).
+4. Upload JUnit, `.xcresult`, test-results, test-history and logs.
+
+Example arguments:
+
+~~~json
+{
+  "tool": "apple_dev_test",
+  "arguments": {
+    "path": "MyApp",
+    "scheme": "MyApp",
+    "destination": "platform=iOS Simulator,name=iPhone 17",
+    "only_testing": ["MyAppTests"],
+    "coverage": true,
+    "coverage_min": 80,
+    "junit_path": ".apple-dev/test-results/junit.xml",
+    "result_bundle_path": ".apple-dev/test-results/MyApp.xcresult"
+  }
+}
+~~~
+
+Gate mapping:
+
+- `ok: true`: tests passed and the coverage gate passed.
+- `ok: false` with `coverageGate.passed: false`: coverage gate failure.
+- `ok: false` with failing tests: test failure.
+- `spawnError` / `timedOut`: internal or runner error.
+
+Map gate/test failures to exit code 1 and spawn/timeout to exit code 3 in the wrapper. SwiftPM packages return `resultJsonPath` instead of a `.xcresult`; JUnit and test history are still produced. `coverage_min` implies `coverage: true`. Test history is an artifact, not a baseline.
+
+## GitHub Actions sketch (performance only)
 
 ~~~yaml
 name: performance
@@ -111,7 +159,7 @@ jobs:
             MyApp/.apple-dev/logs
 ~~~
 
-The runner needs Xcode and a booted simulator; pin the Xcode version and the simulator OS so the baseline environment matches.
+The runner needs Xcode and a booted simulator; pin the Xcode version and the simulator OS so the baseline environment matches. This sketch covers only the performance gate; the test job above is a tool contract, not a standalone CLI, so it needs a Host/tool wrapper.
 
 ## Release / notarization / upload
 

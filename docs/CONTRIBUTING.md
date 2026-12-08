@@ -63,3 +63,4 @@ node --test
 - [内部契约](CONTRACTS.md)
 - [当前验证状态](HEALTH-CHECK.md)
 - [性能测试指南](PERFORMANCE.md)
+- [Agent 工作规则](../AGENTS.md)
